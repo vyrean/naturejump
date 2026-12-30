@@ -13,8 +13,11 @@ const GRAVITY = 1500;
 const JUMP_HEIGHT = 165;
 const MUSHROOM_FACTOR = 2.2;                         // 2,2-fache Sprunghöhe
 const jumpSpeed = (h) => Math.sqrt(2 * GRAVITY * h);
-const MOVE_SPEED = 340;
-const DRAG_SPEED = 620;
+const MOVE_SPEED = 370;
+const DRAG_SPEED = 1100;
+// Wie schnell die Figur ihre Zielgeschwindigkeit annimmt (1/s); höher = direkter
+const GRIP = { run: 32, turn: 48, stop: 26, drag: 70 };
+const DRAG_FOLLOW = 30;                              // wie eng die Figur dem Finger folgt
 const GROUND_MARGIN = 90;                            // Boden liegt 90 Einheiten über dem unteren Rand
 const FLOWER_Y = -230;                               // Startblume, zugleich Nullpunkt der Höhe
 const PX_PER_M = 10;
@@ -413,8 +416,8 @@ function step(h) {
   let dir = 0;
   if (state === 'play') dir = input.left && input.right ? input.last : (input.right ? 1 : 0) - (input.left ? 1 : 0);
   let want = dir * MOVE_SPEED;
-  let grip = dir ? 13 : 9;
-  if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * 15, -DRAG_SPEED, DRAG_SPEED); grip = 30; }
+  let grip = !dir ? GRIP.stop : dir * p.vx < 0 ? GRIP.turn : GRIP.run;
+  if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * DRAG_FOLLOW, -DRAG_SPEED, DRAG_SPEED); grip = GRIP.drag; }
   if (p.stun > 0) { p.stun -= h; want = p.vx * 0.9; grip = 3; }
   approach(p, 'x', 'vx', want, grip, h);
   const moved = p.x - oldX;
@@ -593,8 +596,8 @@ function animatePlayer(h) {
   const goal = p.boost || state === 'over' ? 1 : 1 + clamp(abs(p.vy) / 5200, 0, 0.17);
   p.sqv += ((goal - p.sq) * 330 - p.sqv * 17) * h;
   p.sq = clamp(p.sq + p.sqv * h, 0.4, 1.5);
-  p.look += (p.face - p.look) * (1 - exp(-12 * h));
-  p.lean += (clamp(p.vx / 1500, -0.24, 0.24) - p.lean) * (1 - exp(-10 * h));
+  p.look += (p.face - p.look) * (1 - exp(-24 * h));
+  p.lean += (clamp(p.vx / 1500, -0.24, 0.24) - p.lean) * (1 - exp(-20 * h));
   const leafGoal = clamp(-p.vy / 900, -0.8, 0.8);
   p.leafV += ((leafGoal - p.leaf) * 140 - p.leafV * 9) * h;
   p.leaf += p.leafV * h;
