@@ -184,10 +184,34 @@ h2 { font-size: calc(var(--u) * 25); font-weight: 800; }
 button:focus-visible { outline: 3px solid #55704f; outline-offset: 3px; }
 
 .hint { margin-top: calc(var(--u) * 4); font-size: max(12px, calc(var(--u) * 14)); color: #566050; font-weight: 550; }
-.hint.touch { display: none; }
+/* Auswahl der Steuerung, nur auf Touchgeräten */
+.choice {
+  display: none;
+  gap: 4px;
+  padding: 4px;
+  margin-top: calc(var(--u) * 4);
+  border-radius: 99px;
+  background: rgb(90 100 75 / .14);
+}
+.choice button {
+  min-width: calc(var(--u) * 104);
+  min-height: 44px;
+  padding: 0 calc(var(--u) * 16);
+  border: 0;
+  border-radius: 99px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: max(14px, calc(var(--u) * 16));
+  font-weight: 650;
+  cursor: pointer;
+}
+.choice button[aria-pressed="true"] { background: var(--cream); box-shadow: 0 2px 8px rgb(90 80 60 / .2); }
+.hint.touch { display: none; max-width: calc(var(--u) * 290); }
 @media (hover: none) and (pointer: coarse) {
   .hint.keys { display: none; }
   .hint.touch { display: block; }
+  .choice { display: flex; }
 }
 kbd {
   display: inline-block;

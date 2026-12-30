@@ -34,7 +34,11 @@
     <div class="glass panel">
       <button class="primary" id="playBtn">Play</button>
       <p class="hint keys"><kbd>←</kbd> <kbd>→</kbd> oder <kbd>A</kbd> <kbd>D</kbd> oder Maus ziehen</p>
-      <p class="hint touch">Finger nach links und rechts ziehen</p>
+      <div class="choice" role="group" aria-label="Steuerung">
+        <button data-control="touch" aria-pressed="true">Touch</button>
+        <button data-control="tilt" aria-pressed="false">Neigen</button>
+      </div>
+      <p class="hint touch control-note" role="status"></p>
     </div>
   </section>
 
@@ -42,6 +46,11 @@
     <div class="glass panel">
       <h2>Kurze Pause</h2>
       <button class="primary" id="resumeBtn">Weiter</button>
+      <div class="choice" role="group" aria-label="Steuerung">
+        <button data-control="touch" aria-pressed="true">Touch</button>
+        <button data-control="tilt" aria-pressed="false">Neigen</button>
+      </div>
+      <p class="hint touch control-note" role="status"></p>
     </div>
   </section>
 
