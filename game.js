@@ -18,6 +18,9 @@ const DRAG_SPEED = 1100;
 // Wie schnell die Figur ihre Zielgeschwindigkeit annimmt (1/s); höher = direkter
 const GRIP = { run: 32, turn: 48, stop: 26, drag: 70 };
 const DRAG_FOLLOW = 30;                              // wie eng die Figur dem Finger folgt
+// Neigen: Tempo, Totzone und Vollausschlag in Grad, Kurve (> 1 = feinfühliger um die Mitte),
+// follow = wie schnell die geglättete Neigung dem Sensor folgt (1/s), grip = Beschleunigung (1/s)
+const TILT = { speed: 540, dead: 1, full: 11.2, curve: 1.07, follow: 58, grip: 44, upright: 0.265 };
 const GROUND_MARGIN = 90;                            // Boden liegt 90 Einheiten über dem unteren Rand
 const FLOWER_Y = -230;                               // Startblume, zugleich Nullpunkt der Höhe
 const PX_PER_M = 10;
@@ -417,7 +420,11 @@ function step(h) {
   if (state === 'play') dir = input.left && input.right ? input.last : (input.right ? 1 : 0) - (input.left ? 1 : 0);
   let want = dir * MOVE_SPEED;
   let grip = !dir ? GRIP.stop : dir * p.vx < 0 ? GRIP.turn : GRIP.run;
-  if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * DRAG_FOLLOW, -DRAG_SPEED, DRAG_SPEED); grip = GRIP.drag; }
+  // Geglättet wird hier pro Teilschritt, nicht pro Messwert: So bleibt die Bewegung auch bei
+  // unregelmäßig eintreffenden Sensordaten und auf schnellen Displays gleichmäßig.
+  tilt.lean += (tilt.target - tilt.lean) * (1 - exp(-TILT.follow * h));
+  if (!dir && tilt.active && state === 'play') { want = tiltSpeed(tilt.lean); grip = TILT.grip; }
+  else if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * DRAG_FOLLOW, -DRAG_SPEED, DRAG_SPEED); grip = GRIP.drag; }
   if (p.stun > 0) { p.stun -= h; want = p.vx * 0.9; grip = 3; }
   approach(p, 'x', 'vx', want, grip, h);
   const moved = p.x - oldX;
@@ -1345,6 +1352,7 @@ function setText(id, value) {
 function setState(s) {
   state = s;
   stage.dataset.state = s;
+  keepAwake(s === 'play');
 }
 function updateHud() {
   setText('score', points());
@@ -1360,10 +1368,99 @@ function showToast(text) {
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2600);
 }
 
-function play() {
+/* Neigungssteuerung */
+const tilt = {
+  chosen: store.get('control') === 'tilt',            // Auswahl der Spielerin oder des Spielers
+  lean: 0,                                            // seitliche Neigung in Grad, rechts positiv
+  target: 0,                                          // letzter Messwert, lean folgt ihm weich
+  seen: -1e9,                                         // Zeitpunkt des letzten echten Messwerts
+  busy: false,
+  lock: null,
+  get live() { return performance.now() - this.seen < 1000; },
+  get active() { return this.chosen && this.live; },  // ohne Messwerte übernimmt wieder der Finger
+};
+
+/**
+ * Seitliche Neigung aus der Schwerkraft, in jeder Haltung und Bildschirmdrehung.
+ * Je aufrechter das Handy, desto weniger Schwerkraft wirkt quer zum Bildschirm. Der Seitenanteil
+ * wird deshalb ins Verhältnis zum Anteil senkrecht zum Display gesetzt. TILT.upright begrenzt die
+ * Verstärkung, damit die Steuerung bei exakt senkrechtem Handy nicht nervös wird.
+ */
+function leanAngle(beta, gamma, screenAngle) {
+  const b = (beta * PI) / 180, g = (gamma * PI) / 180, a = (screenAngle * PI) / 180;
+  const side = cos(b) * sin(g) * cos(a) + sin(b) * sin(a);
+  const facing = cos(b) * cos(g);
+  return (Math.atan2(side, Math.hypot(facing, TILT.upright)) * 180) / PI;
+}
+function tiltSpeed(lean) {
+  const t = clamp((abs(lean) - TILT.dead) / (TILT.full - TILT.dead), 0, 1);
+  return Math.sign(lean) * t ** TILT.curve * TILT.speed;
+}
+function onOrientation(e) {
+  if (e.beta === null || e.gamma === null) return;    // Geräte ohne Sensor melden leere Werte
+  const lean = leanAngle(e.beta, e.gamma, screen.orientation?.angle ?? window.orientation ?? 0);
+  if (!tilt.live) tilt.lean = lean;
+  tilt.target = lean;
+  tilt.seen = performance.now();
+}
+/** Muss aus einem Tippen heraus aufgerufen werden, weil manche Browser (z. B. auf iOS) dabei um Erlaubnis fragen. */
+async function startSensor() {
+  if (tilt.live) return true;
+  try {
+    // Optionaler Haken für Seiten, die das Spiel einbetten und Sensoren erst freigeben müssen
+    if (window.motionGate) await window.motionGate();
+    const Sensor = window.DeviceOrientationEvent;
+    if (!Sensor) return false;
+    if (Sensor.requestPermission && (await Sensor.requestPermission()) !== 'granted') return false;
+  } catch { return false; }
+  addEventListener('deviceorientation', onOrientation);
+  for (let i = 0; i < 20 && !tilt.live; i++) await new Promise((done) => setTimeout(done, 100));
+  return tilt.live;
+}
+
+const NOTES = {
+  touch: 'Finger nach links und rechts ziehen',
+  tilt: 'Handy nach links und rechts neigen',
+  wait: 'Sensor wird gestartet …',
+  fail: 'Neigen ist hier nicht verfügbar. Erlaube den Bewegungssensor oder öffne das Spiel im Browser.',
+};
+function showControl(note) {
+  for (const b of document.querySelectorAll('.choice button')) {
+    b.setAttribute('aria-pressed', (b.dataset.control === 'tilt') === tilt.chosen);
+  }
+  for (const n of document.querySelectorAll('.control-note')) n.textContent = NOTES[note];
+}
+/** Wechselt die Steuerung; schlägt der Sensor fehl, bleibt es bei Touch. */
+async function chooseControl(kind) {
+  if (tilt.busy) return false;
+  tilt.chosen = kind === 'tilt';
+  store.set('control', kind);
+  if (!tilt.chosen) { showControl('touch'); return true; }
+  tilt.busy = true;
+  showControl('wait');
+  const ok = await startSensor();
+  tilt.busy = false;
+  if (!ok) { tilt.chosen = false; store.set('control', 'touch'); }
+  showControl(ok ? 'tilt' : 'fail');
+  return ok;
+}
+/** Beim Neigen tippt niemand auf den Bildschirm, also während des Spiels wach halten. */
+async function keepAwake(on) {
+  try {
+    if (!on) { const lock = tilt.lock; tilt.lock = null; await lock?.release(); return; }
+    if (!tilt.active || tilt.lock) return;
+    const lock = await navigator.wakeLock?.request('screen');
+    if (state === 'play') tilt.lock = lock; else await lock?.release();
+  } catch { /* nur Komfort */ }
+}
+
+async function play() {
   if (state !== 'menu' && state !== 'over') return;
   if (state === 'over' && overT < 0.35) return;       // kein versehentlicher Sofortstart
+  if (tilt.busy) return;
   audio.unlock();
+  // Nach dem Neuladen braucht iOS die Freigabe erneut, dieses Tippen genügt dafür.
+  if (tilt.chosen && !tilt.live && !(await chooseControl('tilt')) && state === 'menu') return;
   if (state === 'over') { particles = []; resetWorld(); }
   bestAtStart = best;
   releaseInput();
@@ -1461,6 +1558,9 @@ for (const [id, action] of [['playBtn', play], ['againBtn', play], ['resumeBtn',
     if (e.detail > 0) e.currentTarget.blur();         // nach Mausklick gehört die Leertaste wieder dem Spiel
   });
 }
+for (const b of document.querySelectorAll('.choice button')) {
+  b.addEventListener('click', (e) => { chooseControl(b.dataset.control); if (e.detail > 0) b.blur(); });
+}
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 addEventListener('resize', resize);
@@ -1491,4 +1591,7 @@ resetWorld();
 resize();
 cam = restCam();
 syncMute();
+showControl(tilt.chosen ? 'tilt' : 'touch');
+// Wo keine Erlaubnis nötig ist, liefert der Sensor schon ab dem Startbildschirm Werte.
+if (tilt.chosen) addEventListener('deviceorientation', onOrientation);
 requestAnimationFrame((t) => { last = t; frame(t); });
