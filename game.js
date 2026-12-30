@@ -20,7 +20,7 @@ const GRIP = { run: 32, turn: 48, stop: 26, drag: 70 };
 const DRAG_FOLLOW = 30;                              // wie eng die Figur dem Finger folgt
 // Neigen: Tempo, Totzone und Vollausschlag in Grad, Kurve (> 1 = feinfühliger um die Mitte),
 // follow = wie schnell die geglättete Neigung dem Sensor folgt (1/s), grip = Beschleunigung (1/s)
-const TILT = { speed: 520, dead: 1, full: 12.5, curve: 1.15, follow: 34, grip: 28, upright: 0.28 };
+const TILT = { speed: 540, dead: 1, full: 11.2, curve: 1.07, follow: 58, grip: 44, upright: 0.265 };
 const GROUND_MARGIN = 90;                            // Boden liegt 90 Einheiten über dem unteren Rand
 const FLOWER_Y = -230;                               // Startblume, zugleich Nullpunkt der Höhe
 const PX_PER_M = 10;
