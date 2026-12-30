@@ -18,8 +18,9 @@ const DRAG_SPEED = 1100;
 // Wie schnell die Figur ihre Zielgeschwindigkeit annimmt (1/s); höher = direkter
 const GRIP = { run: 32, turn: 48, stop: 26, drag: 70 };
 const DRAG_FOLLOW = 30;                              // wie eng die Figur dem Finger folgt
-// Neigen: Tempo, Totzone und Vollausschlag in Grad, Vorausschau in Sekunden
-const TILT = { speed: 560, dead: 1, full: 10, lead: 0.05, upright: 0.25 };
+// Neigen: Tempo, Totzone und Vollausschlag in Grad, Kurve (> 1 = feinfühliger um die Mitte),
+// follow = wie schnell die geglättete Neigung dem Sensor folgt (1/s), grip = Beschleunigung (1/s)
+const TILT = { speed: 520, dead: 1, full: 12.5, curve: 1.15, follow: 34, grip: 28, upright: 0.28 };
 const GROUND_MARGIN = 90;                            // Boden liegt 90 Einheiten über dem unteren Rand
 const FLOWER_Y = -230;                               // Startblume, zugleich Nullpunkt der Höhe
 const PX_PER_M = 10;
@@ -419,7 +420,10 @@ function step(h) {
   if (state === 'play') dir = input.left && input.right ? input.last : (input.right ? 1 : 0) - (input.left ? 1 : 0);
   let want = dir * MOVE_SPEED;
   let grip = !dir ? GRIP.stop : dir * p.vx < 0 ? GRIP.turn : GRIP.run;
-  if (!dir && tilt.active && state === 'play') { want = tiltSpeed(tilt.lean); grip = GRIP.turn; }
+  // Geglättet wird hier pro Teilschritt, nicht pro Messwert: So bleibt die Bewegung auch bei
+  // unregelmäßig eintreffenden Sensordaten und auf schnellen Displays gleichmäßig.
+  tilt.lean += (tilt.target - tilt.lean) * (1 - exp(-TILT.follow * h));
+  if (!dir && tilt.active && state === 'play') { want = tiltSpeed(tilt.lean); grip = TILT.grip; }
   else if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * DRAG_FOLLOW, -DRAG_SPEED, DRAG_SPEED); grip = GRIP.drag; }
   if (p.stun > 0) { p.stun -= h; want = p.vx * 0.9; grip = 3; }
   approach(p, 'x', 'vx', want, grip, h);
@@ -1368,7 +1372,7 @@ function showToast(text) {
 const tilt = {
   chosen: store.get('control') === 'tilt',            // Auswahl der Spielerin oder des Spielers
   lean: 0,                                            // seitliche Neigung in Grad, rechts positiv
-  smooth: 0, rate: 0,
+  target: 0,                                          // letzter Messwert, lean folgt ihm weich
   seen: -1e9,                                         // Zeitpunkt des letzten echten Messwerts
   busy: false,
   lock: null,
@@ -1390,22 +1394,14 @@ function leanAngle(beta, gamma, screenAngle) {
 }
 function tiltSpeed(lean) {
   const t = clamp((abs(lean) - TILT.dead) / (TILT.full - TILT.dead), 0, 1);
-  return Math.sign(lean) * t * TILT.speed;
+  return Math.sign(lean) * t ** TILT.curve * TILT.speed;
 }
 function onOrientation(e) {
   if (e.beta === null || e.gamma === null) return;    // Geräte ohne Sensor melden leere Werte
   const lean = leanAngle(e.beta, e.gamma, screen.orientation?.angle ?? window.orientation ?? 0);
-  const now = performance.now();
-  if (!tilt.live) { tilt.smooth = lean; tilt.rate = 0; }
-  const dt = clamp((now - tilt.seen) / 1000, 0.004, 0.1);
-  const before = tilt.smooth;
-  tilt.smooth += (lean - before) * (1 - exp(-dt / 0.012));
-  tilt.rate += ((tilt.smooth - before) / dt - tilt.rate) * (1 - exp(-dt / 0.025));
-  // Kleine Vorausschau gleicht die Verzögerung von Sensor und Glättung aus.
-  tilt.lean = tilt.smooth + clamp(tilt.rate * TILT.lead, -8, 8);
-  // Sie darf bremsen, aber nicht über die Mitte hinausschießen, sonst ruckt die Figur zurück.
-  if (tilt.lean * tilt.smooth < 0) tilt.lean = 0;
-  tilt.seen = now;
+  if (!tilt.live) tilt.lean = lean;
+  tilt.target = lean;
+  tilt.seen = performance.now();
 }
 /** Muss aus einem Tippen heraus aufgerufen werden, weil manche Browser (z. B. auf iOS) dabei um Erlaubnis fragen. */
 async function startSensor() {
