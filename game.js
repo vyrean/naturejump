@@ -1403,6 +1403,8 @@ function onOrientation(e) {
   tilt.rate += ((tilt.smooth - before) / dt - tilt.rate) * (1 - exp(-dt / 0.025));
   // Kleine Vorausschau gleicht die Verzögerung von Sensor und Glättung aus.
   tilt.lean = tilt.smooth + clamp(tilt.rate * TILT.lead, -8, 8);
+  // Sie darf bremsen, aber nicht über die Mitte hinausschießen, sonst ruckt die Figur zurück.
+  if (tilt.lean * tilt.smooth < 0) tilt.lean = 0;
   tilt.seen = now;
 }
 /** Muss aus einem Tippen heraus aufgerufen werden, weil manche Browser (z. B. auf iOS) dabei um Erlaubnis fragen. */
