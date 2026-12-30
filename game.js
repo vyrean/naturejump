@@ -18,7 +18,8 @@ const DRAG_SPEED = 1100;
 // Wie schnell die Figur ihre Zielgeschwindigkeit annimmt (1/s); höher = direkter
 const GRIP = { run: 32, turn: 48, stop: 26, drag: 70 };
 const DRAG_FOLLOW = 30;                              // wie eng die Figur dem Finger folgt
-const TILT = { speed: 480, dead: 1.5, full: 15 };    // Tempo, Totzone und Vollausschlag in Grad
+// Neigen: Tempo, Totzone und Vollausschlag in Grad, Vorausschau in Sekunden
+const TILT = { speed: 560, dead: 1, full: 10, lead: 0.05, upright: 0.25 };
 const GROUND_MARGIN = 90;                            // Boden liegt 90 Einheiten über dem unteren Rand
 const FLOWER_Y = -230;                               // Startblume, zugleich Nullpunkt der Höhe
 const PX_PER_M = 10;
@@ -418,7 +419,7 @@ function step(h) {
   if (state === 'play') dir = input.left && input.right ? input.last : (input.right ? 1 : 0) - (input.left ? 1 : 0);
   let want = dir * MOVE_SPEED;
   let grip = !dir ? GRIP.stop : dir * p.vx < 0 ? GRIP.turn : GRIP.run;
-  if (!dir && tilt.active && state === 'play') { want = tiltSpeed(tilt.lean); grip = GRIP.run; }
+  if (!dir && tilt.active && state === 'play') { want = tiltSpeed(tilt.lean); grip = GRIP.turn; }
   else if (!dir && input.pointer !== null && state === 'play') { want = clamp(input.pending * DRAG_FOLLOW, -DRAG_SPEED, DRAG_SPEED); grip = GRIP.drag; }
   if (p.stun > 0) { p.stun -= h; want = p.vx * 0.9; grip = 3; }
   approach(p, 'x', 'vx', want, grip, h);
@@ -1367,6 +1368,7 @@ function showToast(text) {
 const tilt = {
   chosen: store.get('control') === 'tilt',            // Auswahl der Spielerin oder des Spielers
   lean: 0,                                            // seitliche Neigung in Grad, rechts positiv
+  smooth: 0, rate: 0,
   seen: -1e9,                                         // Zeitpunkt des letzten echten Messwerts
   busy: false,
   lock: null,
@@ -1375,13 +1377,16 @@ const tilt = {
 };
 
 /**
- * Seitliche Neigung aus dem Anteil der Schwerkraft entlang der Bildschirm-Querachse.
- * Funktioniert flach, aufrecht und in jeder Bildschirmdrehung, anders als gamma allein.
+ * Seitliche Neigung aus der Schwerkraft, in jeder Haltung und Bildschirmdrehung.
+ * Je aufrechter das Handy, desto weniger Schwerkraft wirkt quer zum Bildschirm. Der Seitenanteil
+ * wird deshalb ins Verhältnis zum Anteil senkrecht zum Display gesetzt. TILT.upright begrenzt die
+ * Verstärkung, damit die Steuerung bei exakt senkrechtem Handy nicht nervös wird.
  */
 function leanAngle(beta, gamma, screenAngle) {
   const b = (beta * PI) / 180, g = (gamma * PI) / 180, a = (screenAngle * PI) / 180;
   const side = cos(b) * sin(g) * cos(a) + sin(b) * sin(a);
-  return (Math.asin(clamp(side, -1, 1)) * 180) / PI;
+  const facing = cos(b) * cos(g);
+  return (Math.atan2(side, Math.hypot(facing, TILT.upright)) * 180) / PI;
 }
 function tiltSpeed(lean) {
   const t = clamp((abs(lean) - TILT.dead) / (TILT.full - TILT.dead), 0, 1);
@@ -1390,8 +1395,15 @@ function tiltSpeed(lean) {
 function onOrientation(e) {
   if (e.beta === null || e.gamma === null) return;    // Geräte ohne Sensor melden leere Werte
   const lean = leanAngle(e.beta, e.gamma, screen.orientation?.angle ?? window.orientation ?? 0);
-  tilt.lean = tilt.live ? lerp(tilt.lean, lean, 0.6) : lean;
-  tilt.seen = performance.now();
+  const now = performance.now();
+  if (!tilt.live) { tilt.smooth = lean; tilt.rate = 0; }
+  const dt = clamp((now - tilt.seen) / 1000, 0.004, 0.1);
+  const before = tilt.smooth;
+  tilt.smooth += (lean - before) * (1 - exp(-dt / 0.012));
+  tilt.rate += ((tilt.smooth - before) / dt - tilt.rate) * (1 - exp(-dt / 0.025));
+  // Kleine Vorausschau gleicht die Verzögerung von Sensor und Glättung aus.
+  tilt.lean = tilt.smooth + clamp(tilt.rate * TILT.lead, -8, 8);
+  tilt.seen = now;
 }
 /** Muss aus einem Tippen heraus aufgerufen werden, weil manche Browser (z. B. auf iOS) dabei um Erlaubnis fragen. */
 async function startSensor() {
