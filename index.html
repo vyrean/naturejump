@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Nature Jump</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Ein gemütliches Sprungspiel: Hüpfe als kleiner Moosgeist von der Blumenwiese bis in den Abendhimmel.">
+<meta name="theme-color" content="#CFE3DC">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 11Q8 9 7 2q8 0 9 9 1-8 9-8-1 7-9 8' fill='%23F6D365'/%3E%3Ccircle cx='16' cy='20' r='11' fill='%238DB580'/%3E%3Ccircle cx='12' cy='20' r='2' fill='%233C4A3A'/%3E%3Ccircle cx='20' cy='20' r='2' fill='%233C4A3A'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="ambient" width="24" height="40" aria-hidden="true"></canvas>
+
+<main id="stage" data-state="menu">
+  <canvas id="game" role="img" aria-label="Spielfeld: ein kleiner Moosgeist hüpft durch einen botanischen Garten nach oben"></canvas>
+
+  <div id="hud">
+    <div class="glass pill" id="scorePill">
+      <span class="label">Punkte</span>
+      <strong id="score">0</strong>
+      <span class="sub"><span id="height">0</span> m hoch</span>
+    </div>
+    <div class="glass pill right">
+      <span class="label">Highscore</span>
+      <strong id="best">0</strong>
+    </div>
+  </div>
+
+  <p id="toast" class="glass" role="status"></p>
+
+  <section class="screen" id="menuScreen" aria-label="Startbildschirm">
+    <h1>Nature <span>Jump</span></h1>
+    <div class="glass panel">
+      <button class="primary" id="playBtn">Play</button>
+      <p class="hint keys"><kbd>←</kbd> <kbd>→</kbd> oder <kbd>A</kbd> <kbd>D</kbd> oder Maus ziehen</p>
+      <p class="hint touch">Finger nach links und rechts ziehen</p>
+    </div>
+  </section>
+
+  <section class="screen" id="pauseScreen" aria-label="Pause">
+    <div class="glass panel">
+      <h2>Kurze Pause</h2>
+      <button class="primary" id="resumeBtn">Weiter</button>
+    </div>
+  </section>
+
+  <section class="screen" id="overScreen" aria-label="Spielende">
+    <div class="glass panel">
+      <h2>Sanft gelandet</h2>
+      <p class="total"><strong id="finalHeight">0</strong> m</p>
+      <p class="caption">Gesamthöhe</p>
+      <p class="sum"><span id="finalBonus">0</span> Bonus, zusammen <b><span id="finalScore">0</span> Punkte</b></p>
+      <p class="badge" id="badge"></p>
+      <button class="primary" id="againBtn">Play Again</button>
+      <p class="hint keys"><kbd>Leertaste</kbd> oder <kbd>Enter</kbd></p>
+    </div>
+  </section>
+
+  <div id="tools">
+    <button class="glass icon" id="pauseBtn" aria-label="Pause">
+      <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg>
+    </button>
+    <button class="glass icon" id="muteBtn" aria-label="Ton ausschalten" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path class="body" d="M4 10v4h3.5L12 18V6L7.5 10z"/><path class="on" d="M15.5 9.200a4 4 0 0 1 0 5.600M18 6.800a7.4 7.4 0 0 1 0 10.4"/><path class="off" d="M16 9.500l5 5M21 9.500l-5 5"/></svg>
+    </button>
+  </div>
+</main>
+
+<script src="game.js"></script>
+</body>
+</html>
