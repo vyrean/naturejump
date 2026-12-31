@@ -23,7 +23,7 @@ Punkte = erreichte Höhe in Metern + Bonus (Tautropfen 5, Sonnenstrahlen 15).
 
 Bestäubungs-Combo: Pusteblumen, Pilze und Knospen nacheinander zu treffen erhöht einen Multiplikator bis ×3. Er gilt nur für Bonuspunkte, nicht für das Tautropfen-Guthaben. Blätter, Netze, Marienkäfer und Ranken halten die Combo. Das erste Holz verzeiht sie, das zweite beendet sie, ebenso die Wiese. Die Stufen stehen in `COMBO_FACTORS`.
 
-Knospen (ab 120 m) blühen bei der ersten Landung auf, werden breiter und geben drei Tautropfen. In Spinnennetze (ab 350 m) sinkt man kurz ein, kann dabei zielen und fliegt 2,8-mal so hoch wie normal. Die Werte stehen in `BUD` und `WEB`.
+Knospen (ab 120 m) blühen bei der ersten Landung auf, werden breiter und geben drei Tautropfen. In Spinnennetze (ab 350 m) sinkt man kurz ein, kann dabei zielen und fliegt 2,8-mal so hoch wie normal. Tagsüber sind sie Traumfänger in einer Mondsichel (`WEB_DAY`), in der Glühwürmchen-Nacht Netze in einem Blütenkranz (`WEB_NIGHT`). Die Werte stehen in `BUD` und `WEB`.
 
 Bei etwa 2.000 m wartet in jedem Run ein Schmetterling, weitere erscheinen danach nur selten. Der Schmetterling funktioniert wie die Hummel, trägt aber dreimal so hoch (`FLIGHTS`, `BUTTERFLY_CHANCE`).
 
