@@ -33,10 +33,10 @@ const SUN_DEW = 3;                                   // ein Sonnenstrahl zählt 
 
 // Ab welcher Höhe (m) etwas auftaucht
 const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 350, bug: 400, chute: 480, vine: 600 };
-// Knospe: Breite geschlossen und offen, Dauer des Aufblühens (s), Höhen der Bonus-Tropfen über der Blüte
-const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146] };
-// Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s)
-const WEB = { factor: 1.4, depth: 34, time: 0.28 };
+// Knospe: Breite geschlossen und offen, Dauer des Aufblühens (s), Höhen der Bonus-Tropfen über der Blüte, Häufigkeit
+const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146], weight: 0.255 };
+// Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s), Häufigkeit
+const WEB = { factor: 2.8, depth: 34, time: 0.28, weight: 0.075 };
 // Abstand zwischen zwei Ranken in Einheiten: ab min möglich, ab max an der nächsten passenden Stelle
 const VINE_GAP = { min: 600, max: 2000 };
 const TOASTS = [
@@ -346,8 +346,8 @@ function choosePlatform(m) {
   const d = clamp(m / 1400, 0, 1);
   const table = [['log', lerp(1, 0.34, d)]];
   if (m >= UNLOCK.leaf) table.push(['leaf', lerp(0.28, 0.42, d)]);
-  if (m >= UNLOCK.bud && lastMain.type !== 'bud') table.push(['bud', 0.15]);
-  if (m >= UNLOCK.web && lastMain.type !== 'web' && lastMain.type !== 'mushroom') table.push(['web', 0.12]);
+  if (m >= UNLOCK.bud && lastMain.type !== 'bud') table.push(['bud', BUD.weight]);
+  if (m >= UNLOCK.web && lastMain.type !== 'web' && lastMain.type !== 'mushroom') table.push(['web', WEB.weight]);
   if (m >= UNLOCK.puff && puffRun < 2) table.push(['puff', lerp(0.2, 0.36, d)]);
   if (m >= UNLOCK.mushroom && lastMain.type !== 'mushroom') table.push(['mushroom', 0.13]);
   let roll = rand(table.reduce((s, [, w]) => s + w, 0));
