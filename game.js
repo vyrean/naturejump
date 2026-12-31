@@ -37,7 +37,8 @@ const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 35
 const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146], weight: 0.255 };
 // Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s), Häufigkeit
 const WEB = { factor: 2.8, depth: 34, time: 0.28, weight: 0.075 };
-// Bestäubungs-Combo: Blüten erhöhen sie, Blatt, Netz, Käfer und Ranke halten sie, Holz und Wiese beenden sie
+// Bestäubungs-Combo: Blüten erhöhen sie, Blatt, Netz, Käfer und Ranke halten sie.
+// Holz verzeiht sie einmal, das zweite Holz beendet sie, ebenso die Wiese.
 const BLOOMS = ['puff', 'mushroom', 'bud'];
 const COMBO_FACTORS = [1, 1, 1.5, 2, 2.5, 3];        // Faktor für Bonuspunkte nach so vielen Blüten
 // Abstand zwischen zwei Ranken in Einheiten: ab min möglich, ab max an der nächsten passenden Stelle
@@ -46,7 +47,7 @@ const TOASTS = [
   [UNLOCK.leaf, 'Treibende Blätter schweben umher'],
   [UNLOCK.bud, 'Knospen blühen auf, wenn du auf ihnen landest'],
   [UNLOCK.puff, 'Pusteblumen tragen dich nur einmal'],
-  [220, 'Von Blüte zu Blüte ohne Holz: Deine Bonuspunkte steigen'],
+  [220, 'Von Blüte zu Blüte: Deine Bonuspunkte steigen'],
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
   [UNLOCK.web, 'Spinnennetze federn: einsinken, zielen, abheben'],
   // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
@@ -268,7 +269,7 @@ let time = 0;             // läuft immer, treibt Animationen
 let cam = 0;              // Welt-y der oberen Bildschirmkante
 let platforms = [], items = [], hazards = [], particles = [], floaters = [];
 let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0;
-let combo = 0;            // Blüten in Folge
+let combo = 0, woodHit = false;   // Blüten in Folge; ob die Combo schon einmal Holz berührt hat
 let maxClimb = 0, bonus = 0, chain = 0, chainT = 0, toastIndex = 0, overT = 0;
 let best = parseInt(store.get('best'), 10) || 0;
 let bestAtStart = 0;
@@ -594,13 +595,18 @@ function pollinate(q) {
   if (BLOOMS.includes(q.type)) {
     if (q.pollinated) return;
     q.pollinated = true;
+    if (!combo) woodHit = false;
     const before = comboFactor();
     combo++;
     if (comboFactor() > before) floaters.push({ x: q.x, y: q.y - 52, t: -0.3, text: `Combo ${factorText()}` });
     if (combo > 1) spawn('dot', player.x, q.y - 4, 6 + min(combo, 6) * 2, { colors: GOLD, angle: -PI / 2, spread: 1.5, v0: 40, v1: 160, r0: 1.4, r1: 3.2, l0: 0.6, l1: 1.2, w: 26 });
+  } else if (q.type === 'log' && combo && !woodHit) {
+    woodHit = true;
+    if (combo > 1) floaters.push({ x: q.x, y: q.y - 52, t: -0.3, text: 'Combo hält noch' });
   } else if (q.type === 'log' || q.type === 'flower') combo = 0;
 }
 const GOLD = ['#F6D365', '#FFE9A8', '#EFB944', '#E3A02F'];
+const POLLEN_TRAIL = ['#F2B632', '#E89F22', '#FFD04A'];
 const factorText = () => '×' + comboFactor().toLocaleString('de-DE');
 
 /** Lässt eine Knospe aufblühen; ihre Tropfen steigen entlang der voraussichtlichen Flugbahn auf. */
@@ -652,7 +658,7 @@ function leaveTrail(h) {
   if (combo > 1 && state === 'play') {                // Pollenspur ersetzt den Schweif des Skins
     if ((player.trail -= h) > 0) return;
     player.trail = 0.05 - min(combo, 5) * 0.005;
-    spawn(rand() < 0.2 ? 'star' : 'dot', player.x, player.y - 14, 1, { colors: GOLD, v0: 3, v1: 18, r0: 2, r1: 3.6 + min(combo, 5) * 0.3, l0: 0.7, l1: 1.3, g: 10, w: 11 });
+    spawn(rand() < 0.15 ? 'star' : 'pollen', player.x, player.y - 14, 1, { colors: POLLEN_TRAIL, v0: 3, v1: 18, r0: 3, r1: 4.6 + min(combo, 5) * 0.4, l0: 0.9, l1: 1.5, g: 8, w: 12 });
     return;
   }
   const { trail } = SKINS[garden.skin];
@@ -1570,6 +1576,12 @@ function drawParticles() {
     ctx.fillStyle = p.c;
     if (p.kind === 'seed') dandelionSeed(p.x, p.y, p.r, p.rot * 0.2, p.c);
     else if (p.kind === 'spore') { ctx.globalAlpha *= 0.6; circle(p.x, p.y, p.r * (1.6 - (p.life / p.max) * 0.6)); ctx.fill(); }
+    else if (p.kind === 'pollen') {                   // Korn mit Lichthof, schrumpft beim Verblassen
+      const r = p.r * (0.45 + 0.55 * (p.life / p.max));
+      glowAt(POLLEN, p.x, p.y, r * 3.2);
+      circle(p.x, p.y, r); ctx.fill();
+      ctx.fillStyle = '#FFF3C4'; circle(p.x - r * 0.25, p.y - r * 0.25, r * 0.4); ctx.fill();
+    }
     else if (p.kind === 'star') { ctx.globalAlpha *= 0.55 + 0.45 * sin(time * 9 + p.ph); sparkle(p.x, p.y, p.r * 1.7); }
     else if (p.kind === 'petal') { ellipse(p.x, p.y, p.r, p.r * (0.35 + 0.3 * abs(sin(p.rot))), p.rot); ctx.fill(); }
     else if (p.kind === 'leaf') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); leafShape(p.r * 2.4, p.r * 1.1); ctx.fill(); ctx.restore(); }
@@ -2355,6 +2367,7 @@ function updateHud() {
   setText('score', points());
   setText('height', metres());
   setText('combo', combo > 1 ? factorText() : '');
+  $('combo').classList.toggle('last', woodHit);
   setText('best', max(best, points()));
   setText('runDew', garden.run);
 }
