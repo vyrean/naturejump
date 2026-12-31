@@ -262,12 +262,13 @@ button:focus-visible { outline: 3px solid #55704f; outline-offset: 3px; }
   .hint.touch { display: block; }
   .choice { display: flex; }
 }
-.rate {
+.switches { display: grid; }
+.switch {
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 9);
   min-height: 44px;
-  margin-block: calc(var(--u) * -8);
+  justify-content: space-between;
   padding: 0 12px;
   border: 0;
   background: none;
@@ -277,15 +278,15 @@ button:focus-visible { outline: 3px solid #55704f; outline-offset: 3px; }
   font-weight: 650;
   cursor: pointer;
 }
-.rate[hidden] { display: none; }
-.rate::after {                                       /* Schalter */
+.switch[hidden] { display: none; }
+.switch::after {                                       /* Schalter */
   content: "";
   width: 40px;
   height: 24px;
   border-radius: 99px;
   background: radial-gradient(circle at 12px 50%, var(--cream) 9px, transparent 9.5px) rgb(90 100 75 / .4);
 }
-.rate[aria-checked="true"]::after { background: radial-gradient(circle at 28px 50%, var(--cream) 9px, transparent 9.5px) #5f8a54; }
+.switch[aria-checked="true"]::after { background: radial-gradient(circle at 28px 50%, var(--cream) 9px, transparent 9.5px) #5f8a54; }
 kbd {
   display: inline-block;
   min-width: 1.7em;
