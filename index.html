@@ -62,13 +62,16 @@
         <button data-control="tilt" aria-pressed="false">Neigen</button>
       </div>
       <p class="hint touch control-note" role="status"></p>
-      <button class="rate" role="switch" aria-checked="false" hidden>120-Hz-Modus</button>
+      <div class="switches">
+        <button class="switch" id="hintsBtn" role="switch" aria-checked="true">Tutorial-Hinweise</button>
+        <button class="switch rate" role="switch" aria-checked="false" hidden>120-Hz-Modus</button>
+      </div>
     </div>
   </section>
 
   <section class="screen" id="overScreen" aria-label="Spielende">
     <div class="glass panel">
-      <h2>Sanft gelandet</h2>
+      <h2 id="overTitle">Sanft gelandet</h2>
       <p class="total"><strong id="finalHeight">0</strong> m</p>
       <p class="caption">Gesamthöhe</p>
       <p class="sum"><span id="finalBonus">0</span> Bonus, zusammen <b><span id="finalScore">0</span> Punkte</b></p>

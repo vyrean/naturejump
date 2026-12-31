@@ -41,7 +41,7 @@ const TOASTS = [
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
   // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
   [UNLOCK.bug, 'Psst, hier schlafen Marienkäfer', 'bug'],
-  [UNLOCK.vine, 'Vorsicht, dornige Ranken', 'vine'],
+  [UNLOCK.vine, 'Vorsicht, dornige Ranken tragen dich nur einmal', 'vine'],
 ];
 
 /* ───────────── 2 · Helfer ───────────── */
@@ -472,6 +472,7 @@ function step(h) {
 
   collect();
   hitHazards(oldY);
+  if (state !== 'play') return;
 
   maxClimb = max(maxClimb, FLOWER_Y - p.y);
   chainT -= h;
@@ -492,7 +493,10 @@ function step(h) {
 
   if (toastIndex < TOASTS.length) {
     const [from, text, hazard] = TOASTS[toastIndex];
-    if (metres() >= from && (!hazard || hazards.some((z) => z.kind === hazard && z.y > cam))) { showToast(text); toastIndex++; }
+    if (metres() >= from && (!hazard || hazards.some((z) => z.kind === hazard && z.y > cam))) {
+      if (hints) showToast(text);
+      toastIndex++;
+    }
   }
   if (p.y - 44 > cam + H) endRun();
 }
@@ -612,12 +616,18 @@ function hitHazards(oldY) {
     const dx = wrapDx(p.x, z.x);
     if (abs(dx) > halfW + BODY * 0.6 || p.y < top || p.y - 34 > bottom) continue;
     if (p.vy > 0 && oldY <= top + 6) {
-      // Von oben: freundlicher Absprung
+      // Von oben: freundlicher Absprung, auf jeder Ranke aber nur einmal
       p.y = top;
+      if (z.worn) { z.hit = 1; audio.bump(); endRun('Autsch, Dornen!'); return; }
       bounce(JUMP_HEIGHT * 1.12, 0.6);
       audio.jump();
       landingBurst(p.x, top, 'leaf');
-      if (bug) { z.away = 0.001; track('bug'); } else z.hit = 1;
+      if (bug) { z.away = 0.001; track('bug'); }
+      else {
+        z.hit = 1;
+        z.worn = true;
+        spawn('petal', z.side > 0 ? W - 62 : 62, z.y, 8, { colors: ['#D98A6C', '#E8A598'], r0: 3, r1: 5 });  // die Blüte fällt ab
+      }
     } else {
       p.vy = max(p.vy, 90);
       p.vx = (dx < 0 ? -1 : 1) * 210;
@@ -1372,13 +1382,15 @@ function drawHazard(z) {
     ctx.lineCap = 'round';
     const path = (o) => { ctx.beginPath(); ctx.moveTo(-6, o); ctx.bezierCurveTo(24, -13 + o, 44, 13 + o, 72, o); ctx.bezierCurveTo(98, -10 + o, 106, 8 + o, 94, 9 + o); };
     // Dornen
-    ctx.fillStyle = '#B9604A';
+    ctx.fillStyle = z.worn ? '#D8402F' : '#B9604A';
+    const spike = z.worn ? 15 : 12;
     for (const [x, y, d] of [[12, -4, -1], [25, -3, -1], [32, 5, 1], [44, 5, 1], [52, 0, -1], [62, 5, 1], [74, -3, -1], [86, -5, -1]]) {
-      ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 1, y + d * 12); ctx.lineTo(x + 4, y); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 1, y + d * spike); ctx.lineTo(x + 4, y); ctx.fill();
     }
-    ctx.strokeStyle = '#5F7F52'; ctx.lineWidth = 7; path(0); ctx.stroke();
-    ctx.strokeStyle = '#86A874'; ctx.lineWidth = 2.4; path(-1.2); ctx.stroke();
-    blossom(66, 1, 7.5, '#D98A6C', 0.3, '#F6D365', 5);
+    // Verbraucht: rötlich, längere Dornen, keine Blüte mehr
+    ctx.strokeStyle = z.worn ? '#7A3B3A' : '#5F7F52'; ctx.lineWidth = 7; path(0); ctx.stroke();
+    ctx.strokeStyle = z.worn ? '#B4645A' : '#86A874'; ctx.lineWidth = 2.4; path(-1.2); ctx.stroke();
+    if (!z.worn) blossom(66, 1, 7.5, '#D98A6C', 0.3, '#F6D365', 5);
   }
   ctx.restore();
 }
@@ -1898,6 +1910,15 @@ function toggleRate() {
   showRate();
 }
 
+/* Tutorial-Hinweise lassen sich ausblenden, Quest-Meldungen erscheinen weiterhin. */
+let hints = store.get('hints') !== '0';
+function toggleHints() {
+  hints = !hints;
+  store.set('hints', hints ? '1' : '0');
+  if (!hints) toasts = toasts.filter((t) => t.reward);
+  $('hintsBtn').setAttribute('aria-checked', hints);
+}
+
 /* Neigungssteuerung */
 const tilt = {
   chosen: store.get('control') === 'tilt',            // Auswahl der Spielerin oder des Spielers
@@ -2000,7 +2021,8 @@ async function play() {
   startRun();
 }
 
-function endRun() {
+function endRun(title = 'Sanft gelandet') {
+  setText('overTitle', title);
   const total = points();
   const record = total > bestAtStart;
   best = max(best, total);
@@ -2194,7 +2216,10 @@ $('closeGreenhouse').addEventListener('click', () => greenhouse.close());
 for (const b of document.querySelectorAll('.choice button')) {
   b.addEventListener('click', (e) => { chooseControl(b.dataset.control); if (e.detail > 0) b.blur(); });
 }
-for (const b of document.querySelectorAll('.rate')) b.addEventListener('click', (e) => { toggleRate(); if (e.detail > 0) b.blur(); });
+for (const b of document.querySelectorAll('.switch')) {
+  b.addEventListener('click', (e) => { if (b.id === 'hintsBtn') toggleHints(); else toggleRate(); if (e.detail > 0) b.blur(); });
+}
+$('hintsBtn').setAttribute('aria-checked', hints);
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 // Wird die Seite mitten im Run geschlossen, bleibt das Gesammelte erhalten.

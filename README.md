@@ -15,6 +15,8 @@ HTML5 Canvas, Vanilla JavaScript und CSS, ohne Build-Schritt und ohne externe As
 
 Auf Handys mit 120-Hz-Display zeichnet das Spiel standardmäßig 60 Bilder pro Sekunde, damit sie kühler bleiben. Der 120-Hz-Modus im Pausebildschirm schaltet auf die volle Bildrate um.
 
+Tutorial-Hinweise lassen sich ebenfalls dort ausblenden. Auf jeder dornigen Ranke kann man einmal landen, die zweite Landung beendet den Run.
+
 Die Neigungssteuerung braucht einen Bewegungssensor und eine über HTTPS geladene Seite. iOS fragt beim ersten Mal um Erlaubnis.
 
 Punkte = erreichte Höhe in Metern + Bonus (Tautropfen 5, Sonnenstrahlen 15).
