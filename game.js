@@ -397,7 +397,7 @@ function fillAhead() {
     genY -= gap;
     const type = choosePlatform(m0);
     const width = type === 'bud' ? BUD.open : type === 'web' ? 96 : type === 'mushroom' ? 74 : type === 'puff' ? 72 : type === 'leaf' ? lerp(90, 74, d) : lerp(98, 72, d) * rand(0.94, 1.08);
-    const half = width / 2 + 8;
+    const half = width / 2 + (type === 'web' ? 18 : 8);   // Blätter am Netz ragen über die Landefläche hinaus
     const p = makePlatform(type, rand(half, W - half), genY, width);
     if (type === 'bud') { p.w = BUD.closed; p.room = BUD.open; p.bloom = 0; }
     if (type === 'leaf') {
@@ -1274,6 +1274,104 @@ function sprout(x, y, s, tilt) {
   ctx.restore();
 }
 
+/*
+ * Das Spinnennetz hat zwei Gestalten: Traumfänger am Tag, Blütenkranz in der Nacht.
+ * draw = hinter der Figur, front = davor. Größe und Sprungkraft sind gleich.
+ */
+let webDew = [];                                      // Tropfen des zuletzt gezeichneten Netzes, sie funkeln nachts
+/** Wie weit ein Faden zwischen -hw und hw an der Stelle x unter der Figur nachgibt */
+const webGive = (p, x, hw) => {
+  const sx = p.sagX || 0, u = x < sx ? (x + hw) / (sx + hw) : (hw - x) / (hw - sx);
+  return ((p.sag || 0) + p.dip) * sin(clamp(u, 0, 1) * PI / 2);
+};
+/** Heller Faden mit feinem Schatten, damit er auch vor hellem Himmel lesbar bleibt */
+const silk = (w, path) => {
+  ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath(); path();
+  paint(null, theme.lit ? 'rgba(120,150,220,.35)' : 'rgba(92,112,128,.42)', w + 1.3);
+  paint(null, '#FFFFFF', w);
+};
+const dewdrop = (x, y, r) => {
+  circle(x, y, r); paint('#A9DCE8', '#5A96A5', 0.9);
+  circle(x - r * 0.3, y - r * 0.35, r * 0.32); paint('#FFFFFF');
+  webDew.push([x, y, r]);
+};
+const leaflet = (x, y, rot, len, wid, color = '#8DB580') => at(x, y, rot, () => { leafShape(len, wid); paint(color, '#6F9A66', 0.9); });
+const bezier = (P, t) => [0, 1].map((k) => (1 - t) ** 3 * P[0][k] + 3 * (1 - t) ** 2 * t * P[1][k] + 3 * (1 - t) * t * t * P[2][k] + t ** 3 * P[3][k]);
+
+const WEB_DAY = {
+  draw(p) {
+    const hw = 47, load = (p.sag || 0) + p.dip;
+    // Federn und Tropfen baumeln an der Sichel
+    for (const [x, y, l, c, d] of [[-28, 41, 12, '#E8A598', '#A9604F'], [0, 53, 17, '#FAF5E8', '#A98F6B'], [28, 41, 12, '#A8C69F', '#5F8258']]) at(x, y, sin(time * 1.4 + x * 0.05) * 0.13, () => {
+      silk(1, () => { ctx.moveTo(0, 0); ctx.lineTo(0, l); });
+      dewdrop(0, l * 0.55, 2.7);
+      ctx.beginPath(); ctx.moveTo(0, l - 1); ctx.bezierCurveTo(8, l + 6, 6, l + 16, 0, l + 23); ctx.bezierCurveTo(-6, l + 16, -8, l + 6, 0, l - 1); paint(c, d, 1);
+      ctx.beginPath(); ctx.moveTo(0, l); ctx.lineTo(0, l + 19); for (const q of [7, 11, 15]) { ctx.moveTo(-3.4, l + q - 2.5); ctx.lineTo(0, l + q); ctx.lineTo(3.4, l + q - 2.5); } paint(null, d, 0.8);
+    });
+    // Mondsichel
+    ctx.beginPath(); ctx.moveTo(-52, -11); ctx.bezierCurveTo(-64, 72, 64, 72, 52, -11); ctx.bezierCurveTo(50, 53, -50, 53, -52, -11); ctx.closePath();
+    const g = ctx.createLinearGradient(-50, 0, 50, 40); g.addColorStop(0, '#F3D59B'); g.addColorStop(0.5, '#DDA96E'); g.addColorStop(1, '#C48A5A'); paint(g, '#8F603F', 1.6);
+    ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-50, 12); ctx.bezierCurveTo(-40, 57, 40, 57, 50, 12); paint(null, 'rgba(143,96,63,.45)', 1);
+    const inner = (t) => bezier([[-52, -11], [-50, 53], [50, 53], [52, -11]], t);
+    const pull = ([x, y]) => [x + ((p.sagX || 0) - x) * 0.12 * clamp(load / 34, 0, 1), y + webGive(p, clamp(x, -hw, hw), hw) * clamp(1 - y / 42, 0, 1) ];
+    // jede Reihe hängt in den Mitten der vorigen, so entsteht der Stern
+    const Y = (x) => -4 + 8 * (1 - (x / 50) ** 2) + webGive(p, x, 50);
+    ctx.save(); ctx.beginPath(); for (let i = 0; i <= 20; i++) { const x = lerp(-50, 50, i / 20); ctx.lineTo(x, Y(x)); } ctx.lineTo(60, 80); ctx.lineTo(-60, 80); ctx.clip();
+    const ties = [];
+    let row = Array.from({ length: 9 }, (_, i) => inner(0.09 + i * 0.1025));
+    for (const [k, w] of [[0.2, 1.1], [0.24, 1], [0.3, 1], [0.36, 1]]) {
+      const next = row.slice(1).map((q, i) => { const m = [(q[0] + row[i][0]) / 2, (q[1] + row[i][1]) / 2]; return [lerp(m[0], 0, k), lerp(m[1], 4, k)]; });
+      silk(w, () => row.forEach((q, i) => { const a = pull(q); if (!i) ctx.moveTo(...a); else { ctx.lineTo(...pull(next[i - 1])); ctx.lineTo(...a); } }));
+      ties.push(row[0], row[row.length - 1]); row = next;
+    }
+    ties.push(...row, row[0], row[row.length - 1]);
+    silk(0.9, () => ties.forEach((q, i) => { const a = pull(q), x = a[0] * 0.86 + (i < 8 ? 0 : (i - 10.5) * 5); ctx.moveTo(...a); ctx.lineTo(x, Y(x)); }));
+    ctx.restore();
+    silk(2.2, () => { for (let i = 0; i <= 20; i++) { const x = lerp(-50, 50, i / 20); ctx.lineTo(x, Y(x)); } });
+    for (const x of [-34, -12, 14, 35]) dewdrop(x, Y(x) + 1.5, 2.5);
+    const c = pull([0, 19]); star5(c[0], c[1], 6, sin(time) * 0.1); paint('#F6D365', '#B98528', 1.1); webDew.push([...c, 4]);
+    // Bänder und Blüten an den Spitzen
+    for (const k of [-1, 1]) { leaflet(k * 53, 2, k > 0 ? 0.3 : PI - 0.3, 13, 8); leaflet(k * 52, 6, k > 0 ? 1.1 : PI - 1.1, 12, 7, '#A8C69F'); flower(k * 52, -5, 7.5, '#D9CBF0', '#8570AE', '#F6D365', 6); }
+  },
+};
+
+const WEB_NIGHT = {
+  CY: 3, RX: 50, RY: 12.5,
+  rim(a0, a1, bend = () => 0) {
+    const { CY, RX, RY } = this, line = () => { ctx.beginPath(); for (let i = 0; i <= 30; i++) { const a = lerp(a0, a1, i / 30), x = cos(a) * RX; ctx.lineTo(x, CY + sin(a) * RY + bend(x)); } };
+    ctx.lineCap = 'butt';
+    for (const [w, c] of [[7, '#6B8F5D'], [4.8, '#94B97F']]) { line(); paint(null, c, w); }
+    ctx.lineCap = 'round'; ctx.beginPath();
+    for (let a = a0 + 0.1; a < a1; a += 0.21) { const x = cos(a) * RX, y = CY + sin(a) * RY + bend(x); ctx.moveTo(x - 2, y - 2); ctx.lineTo(x + 2, y + 2); }
+    paint(null, '#C6DDAE', 1.5);
+  },
+  draw(p) {
+    const { CY, RX, RY } = this, load = (p.sag || 0) + p.dip;
+    ctx.lineCap = 'round';                          // Ranken hängen unter dem Kranz
+    for (const [x, l, k] of [[-37, 34, 1], [-14, 24, -1], [16, 38, 1], [38, 26, -1]]) at(x, CY + RY * Math.sqrt(1 - (x / RX) ** 2) + webGive(p, x, RX) * 0.8, sin(time * 1.2 + x) * 0.07, () => {
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(k * 7, l * 0.5, 0, l); ctx.arc(k * 4, l, 4, k > 0 ? PI : 0, k > 0 ? -0.6 : PI + 0.6, k > 0); paint(null, '#7BA56F', 1.9);
+      leaflet(k * 3, l * 0.4, k > 0 ? 0.6 : PI - 0.6, 11, 7, '#A8C69F'); leaflet(k * 2, l * 0.7, k > 0 ? PI - 0.7 : 0.7, 9, 6);
+    });
+    this.rim(PI, TAU);
+    const hub = [(p.sagX || 0) * clamp(load / 12, 0, 1), CY + 2 + load];
+    const pt = (a, k) => { const x = lerp(hub[0], cos(a) * RX, k); return [x, CY + sin(a) * RY * k + (hub[1] - CY) * (1 - k) ** 1.6]; };
+    const n = 12;
+    ellipse(0, CY, RX, RY); paint('rgba(255,255,255,.2)');
+    silk(0.9, () => { for (let i = 0; i < n; i++) { const a = ((i + 0.5) / n) * TAU; ctx.moveTo(...pt(a, 0)); for (const k of [0.25, 0.5, 0.75, 1]) ctx.lineTo(...pt(a, k)); } });
+    for (const [k, w] of [[0.3, 1], [0.54, 1], [0.78, 1.2]]) silk(w, () => { for (let i = 0; i <= n; i++) { const a = ((i + 0.5) / n) * TAU; if (!i) ctx.moveTo(...pt(a, k)); else ctx.quadraticCurveTo(...pt(a - PI / n, k * 0.93), ...pt(a, k)); } });
+    for (const [i, k, r] of [[1, 0.78, 2.5], [3, 0.54, 2.3], [5, 0.78, 2.6], [0, 0.54, 2.2], [7, 0.78, 2], [10, 0.78, 2]]) dewdrop(...pt(((i + 0.5) / n) * TAU, k), r);
+    flower(-34, CY - 9, 5, '#FFF6DE', '#C9A24F', '#F0B93F', 6); flower(30, CY - 10, 5, '#F3C1C4', '#B9707C', '#F6D365', 5);
+  },
+  front(p) {
+    const { CY } = this, bend = (x) => webGive(p, x, 50) * 0.8, y = (x) => CY + 12.5 * Math.sqrt(1 - (x / 50) ** 2) + bend(x);
+    this.rim(0, PI, bend);
+    leaflet(-46, CY + 6, 2.5, 13, 8); leaflet(47, CY + 5, 0.6, 13, 8); leaflet(3, y(3), 0.5, 12, 7, '#A8C69F'); leaflet(-3, y(3), PI - 0.5, 12, 7, '#A8C69F');
+    flower(-49, CY, 8, '#F3C1C4', '#B9707C', '#F6D365'); flower(-25, y(-25), 6.4, '#FFF6DE', '#C9A24F', '#F0B93F', 6); flower(0, y(0) + 1, 6.4, '#E8A598', '#A9604F', '#F6D365'); flower(25, y(25), 6.4, '#D9CBF0', '#8570AE', '#F6D365', 6, 0.3); flower(49, CY, 8, '#FFF6DE', '#C9A24F', '#F0B93F', 6);
+  },
+};
+const webLook = () => (theme.lit ? WEB_NIGHT : WEB_DAY);
+
 const DRAW = {
   log(p) {
     const w = p.w, x0 = -w / 2, h = 17, f = p.flip;
@@ -1411,30 +1509,9 @@ const DRAW = {
   },
 
   web(p) {
-    const hw = p.w / 2, sx = p.sagX || 0, sag = 5 + (p.sag || 0) + p.dip;
-    ctx.translate(0, -p.dip);                         // nur die Fäden schwingen, die Astgabel steht fest
-    ctx.lineCap = ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#9A6B52'; ctx.lineWidth = 6.5;
-    ctx.beginPath(); ctx.moveTo(-hw - 3, -7); ctx.bezierCurveTo(-hw - 2, 34, -16, 38, p.flip * 2, 64); ctx.moveTo(hw + 3, -7); ctx.bezierCurveTo(hw + 2, 34, 16, 38, p.flip * 2, 64); ctx.stroke();
-    ctx.strokeStyle = '#CB9873'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-hw - 4, -6); ctx.bezierCurveTo(-hw - 3, 32, -17, 37, p.flip * 2 - 1, 60); ctx.stroke();
-    sprout(-hw - 3, -6, 0.8, -0.3); sprout(hw + 3, -6, 0.7, 0.3);
-    // y eines Fadens an der Stelle x: hängt unter der Figur am tiefsten durch
-    const depth = (x, row) => { const u = x < sx ? (x + hw) / (sx + hw) : (hw - x) / (hw - sx); return row * 9 * (1 - (x / hw) ** 2) + sag * sin(clamp(u, 0, 1) * PI / 2) * (1 - row * 0.16); };
-    ctx.strokeStyle = 'rgba(255,255,255,.92)';
-    for (let row = 0; row < 4; row++) {
-      ctx.lineWidth = row ? 1.1 : 2.2;
-      ctx.beginPath();
-      for (let i = 0; i <= 12; i++) { const x = lerp(-hw, hw, i / 12); ctx.lineTo(x, depth(x, row)); }
-      ctx.stroke();
-    }
-    ctx.beginPath();
-    for (let i = -3; i <= 3; i++) { const x = i * hw * 0.24; ctx.moveTo(x, depth(x, 0)); ctx.lineTo(x * 0.8, depth(x * 0.8, 3)); }
-    ctx.stroke();
-    ctx.fillStyle = '#A9DCE8'; ctx.strokeStyle = 'rgba(90,150,165,.7)'; ctx.lineWidth = 0.9;
-    ctx.beginPath();
-    for (const [k, row, r] of [[-0.72, 0, 3], [-0.3, 1, 2.6], [0.1, 0, 3.2], [0.46, 2, 2.4], [0.76, 0, 2.8], [-0.12, 3, 2.4]]) { const x = k * hw, y = depth(x, row) + r * 0.7; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); }
-    ctx.fill(); ctx.stroke();
+    webDew = [];
+    ctx.translate(0, -p.dip);                         // nur das Netz schwingt, der Rahmen steht fest
+    webLook().draw(p);
   },
 
   flower(p) {
@@ -1477,13 +1554,25 @@ const NIGHT_LIGHT = {
     back: (p) => glowAt(MOONLIGHT, 0, 14, p.w * 0.95, 58),
     front(p) {                                        // Tautropfen funkeln im Mondlicht
       ctx.fillStyle = '#F2FCFF';
-      for (const [i, k] of [-0.72, -0.1, 0.4, 0.76].entries()) {
+      for (const [i, [x, y, r]] of webDew.entries()) {
         const s = sin(time * 1.9 + i * 1.7 + p.ph);
-        if (s > 0.1) sparkle(k * p.w * 0.5, 5 + (1 - k * k) * 5 + ((p.sag || 0) + p.dip) * (1 - abs(k)), 2 + s * 5);
+        if (s > 0.1) sparkle(x, y, r + s * 3.5);
       }
     },
   },
 };
+
+/** Vorderer Rand des Netzes. Er liegt vor der Figur, damit sie im Kranz versinkt. */
+function drawWebFront(p) {
+  if (p.y < cam - 60) return;
+  const age = clamp((time - p.born) * 2.5, 0, 1), grow = 1 - (1 - age) ** 3 * 0.5;
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  ctx.scale(grow, grow);
+  ctx.globalAlpha = age;
+  webLook().front(p);
+  ctx.restore();
+}
 
 function drawPlatform(p) {
   if (p.y < cam - 60) return;
@@ -2307,10 +2396,13 @@ function render() {
   ctx.translate(0, -cam);
   drawMeadow(false);
   drawMarks();
-  for (const p of platforms) drawPlatform(p);
+  const webs = platforms.filter((p) => p.type === 'web');
+  for (const p of webs) drawPlatform(p);              // zuerst, damit Federn und Ranken nichts verdecken
+  for (const p of platforms) if (p.type !== 'web') drawPlatform(p);
   for (const it of items) drawItem(it);
   for (const z of hazards) drawHazard(z);
   drawPlayer();
+  if (webLook().front) webs.forEach(drawWebFront);
   drawParticles();
   drawMeadow(true);
   ctx.restore();
