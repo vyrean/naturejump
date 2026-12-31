@@ -606,7 +606,7 @@ function pollinate(q) {
   } else if (q.type === 'log' || q.type === 'flower') combo = 0;
 }
 const GOLD = ['#F6D365', '#FFE9A8', '#EFB944', '#E3A02F'];
-const POLLEN_TRAIL = ['#F2B632', '#E89F22', '#FFD04A'];
+const POLLEN_TRAIL = ['#EFAE2B', '#E2951C', '#F8C53C'];
 const factorText = () => '×' + comboFactor().toLocaleString('de-DE');
 
 /** Lässt eine Knospe aufblühen; ihre Tropfen steigen entlang der voraussichtlichen Flugbahn auf. */
@@ -657,8 +657,11 @@ function bounce(height, squash) {
 function leaveTrail(h) {
   if (combo > 1 && state === 'play') {                // Pollenspur ersetzt den Schweif des Skins
     if ((player.trail -= h) > 0) return;
-    player.trail = 0.05 - min(combo, 5) * 0.005;
-    spawn(rand() < 0.15 ? 'star' : 'pollen', player.x, player.y - 14, 1, { colors: POLLEN_TRAIL, v0: 3, v1: 18, r0: 3, r1: 4.6 + min(combo, 5) * 0.4, l0: 0.9, l1: 1.5, g: 8, w: 12 });
+    player.trail = 0.045 - min(combo, 5) * 0.003;
+    const x = player.x, y = player.y - 15, o = { colors: POLLEN_TRAIL, v0: 2, v1: 16, w: 9 };
+    spawn('haze', x, y, 1, { ...o, r0: 9, r1: 12 + min(combo, 5), l0: 0.5, l1: 0.8, g: 4 });
+    spawn('glint', x, y, 1, { ...o, r0: 3.2, r1: 5.6 + min(combo, 5) * 0.5, l0: 0.7, l1: 1.4, g: 12 });
+    spawn('dot', x, y, 2, { ...o, v1: 26, r0: 0.5, r1: 1.2, l0: 0.6, l1: 1.3, g: 16, w: 13 });
     return;
   }
   const { trail } = SKINS[garden.skin];
@@ -1576,11 +1579,11 @@ function drawParticles() {
     ctx.fillStyle = p.c;
     if (p.kind === 'seed') dandelionSeed(p.x, p.y, p.r, p.rot * 0.2, p.c);
     else if (p.kind === 'spore') { ctx.globalAlpha *= 0.6; circle(p.x, p.y, p.r * (1.6 - (p.life / p.max) * 0.6)); ctx.fill(); }
-    else if (p.kind === 'pollen') {                   // Korn mit Lichthof, schrumpft beim Verblassen
-      const r = p.r * (0.45 + 0.55 * (p.life / p.max));
-      glowAt(POLLEN, p.x, p.y, r * 3.2);
-      circle(p.x, p.y, r); ctx.fill();
-      ctx.fillStyle = '#FFF3C4'; circle(p.x - r * 0.25, p.y - r * 0.25, r * 0.4); ctx.fill();
+    else if (p.kind === 'haze') { ctx.globalAlpha *= 0.34; glowAt(POLLEN, p.x, p.y, p.r * 1.5); }   // Schimmer
+    else if (p.kind === 'glint') {                    // funkelndes Sternchen mit hellem Kern
+      const r = p.r * (0.35 + 0.85 * abs(sin(time * 5 + p.ph)));
+      sparkle(p.x, p.y, r * 1.5);
+      ctx.fillStyle = '#FFF8DC'; sparkle(p.x, p.y, r * 0.75);
     }
     else if (p.kind === 'star') { ctx.globalAlpha *= 0.55 + 0.45 * sin(time * 9 + p.ph); sparkle(p.x, p.y, p.r * 1.7); }
     else if (p.kind === 'petal') { ellipse(p.x, p.y, p.r, p.r * (0.35 + 0.3 * abs(sin(p.rot))), p.rot); ctx.fill(); }
