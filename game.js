@@ -32,13 +32,19 @@ const SUN_POINTS = 15;
 const SUN_DEW = 3;                                   // ein Sonnenstrahl zählt wie drei Tautropfen
 
 // Ab welcher Höhe (m) etwas auftaucht
-const UNLOCK = { leaf: 60, puff: 160, bee: 200, mushroom: 280, bug: 400, chute: 480, vine: 600 };
+const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 350, bug: 400, chute: 480, vine: 600 };
+// Knospe: Breite geschlossen und offen, Dauer des Aufblühens (s), Höhen der Bonus-Tropfen über der Blüte
+const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146] };
+// Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s)
+const WEB = { factor: 1.4, depth: 34, time: 0.28 };
 // Abstand zwischen zwei Ranken in Einheiten: ab min möglich, ab max an der nächsten passenden Stelle
 const VINE_GAP = { min: 600, max: 2000 };
 const TOASTS = [
   [UNLOCK.leaf, 'Treibende Blätter schweben umher'],
+  [UNLOCK.bud, 'Knospen blühen auf, wenn du auf ihnen landest'],
   [UNLOCK.puff, 'Pusteblumen tragen dich nur einmal'],
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
+  [UNLOCK.web, 'Spinnennetze federn: einsinken, zielen, abheben'],
   // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
   [UNLOCK.bug, 'Psst, hier schlafen Marienkäfer', 'bug'],
   [UNLOCK.vine, 'Vorsicht, dornige Ranken tragen dich nur einmal', 'vine'],
@@ -164,6 +170,14 @@ const audio = {
     this.tone({ f: 190, to: 520, gain: 0.12, decay: 0.34, type: 'triangle', at: 0.05 });
     this.breath({ f: 750, q: 5, gain: 0.3, decay: 0.05, attack: 0.001 });
   },
+  /** Weiches Aufblühen: drei Töne, die ineinander übergehen. */
+  bloom() { if (this.ready) [0, 7, 16].forEach((s, i) => this.tone({ f: this.hz(12 + s), gain: 0.1, attack: 0.05, decay: 0.7, at: i * 0.06 })); },
+  /** Gezupfter Faden, der beim Einsinken tiefer und beim Abheben höher klingt. */
+  web(up) {
+    if (!this.ready) return;
+    this.tone(up ? { f: 262, to: 523, gain: 0.2, decay: 0.5, type: 'triangle' } : { f: 330, to: 196, gain: 0.16, decay: 0.35, type: 'triangle' });
+    if (up) this.tone({ f: 1047, gain: 0.05, decay: 0.6, at: 0.04 });
+  },
   chime(chain, sun) {
     if (!this.ready) return;
     const base = 24 + this.scale[min(chain, 6)];
@@ -258,7 +272,7 @@ function resetWorld() {
   Object.assign(player, {
     x: W / 2, y: FLOWER_Y - 60, vx: 0, vy: 0, face: 1, look: 0,
     sq: 1, sqv: 0, lean: 0, leaf: 0, leafV: 0,
-    blink: 0, nextBlink: 2, stun: 0, safe: 0, boost: null, glide: 0, trail: 0,
+    blink: 0, nextBlink: 2, stun: 0, safe: 0, boost: null, web: null, glide: 0, trail: 0,
   });
   cam = restCam();
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
@@ -304,7 +318,8 @@ function updateParticles(dt) {
 
 function landingBurst(x, y, type) {
   spawn('dot', x, y, 7, { colors: ['#F6D365', '#FBE7A8', '#FAF5E8'], angle: -PI / 2, spread: 1.4, v0: 30, v1: 110, r0: 1, r1: 2.4, w: 14 });
-  if (type === 'leaf') spawn('leaf', x, y, 4, { colors: LEAVES, angle: -PI / 2, spread: 1.5, r0: 3, r1: 5, w: 18 });
+  if (type === 'web') spawn('dot', x, y, 5, { colors: ['#CFEAF0', '#FFFFFF'], angle: -PI / 2, spread: 1.4, r0: 1, r1: 2.6, w: 30 });
+  else if (type === 'leaf') spawn('leaf', x, y, 4, { colors: LEAVES, angle: -PI / 2, spread: 1.5, r0: 3, r1: 5, w: 18 });
   else if (type === 'flower') spawn('petal', x, y, 6, { angle: -PI / 2, spread: 1.4, r0: 3, r1: 5, w: 26 });
   else if (type !== 'puff' && type !== 'mushroom') {
     spawn('leaf', x, y, 3, { colors: LEAVES, angle: -PI / 2, spread: 1.4, r0: 2.5, r1: 4, w: 16 });
@@ -331,6 +346,8 @@ function choosePlatform(m) {
   const d = clamp(m / 1400, 0, 1);
   const table = [['log', lerp(1, 0.34, d)]];
   if (m >= UNLOCK.leaf) table.push(['leaf', lerp(0.28, 0.42, d)]);
+  if (m >= UNLOCK.bud && lastMain.type !== 'bud') table.push(['bud', 0.15]);
+  if (m >= UNLOCK.web && lastMain.type !== 'web' && lastMain.type !== 'mushroom') table.push(['web', 0.12]);
   if (m >= UNLOCK.puff && puffRun < 2) table.push(['puff', lerp(0.2, 0.36, d)]);
   if (m >= UNLOCK.mushroom && lastMain.type !== 'mushroom') table.push(['mushroom', 0.13]);
   let roll = rand(table.reduce((s, [, w]) => s + w, 0));
@@ -350,9 +367,10 @@ function fillAhead() {
     const gap = rand(lerp(62, 96, d), lerp(94, 134, d));
     genY -= gap;
     const type = choosePlatform(m0);
-    const width = type === 'mushroom' ? 74 : type === 'puff' ? 72 : type === 'leaf' ? lerp(90, 74, d) : lerp(98, 72, d) * rand(0.94, 1.08);
+    const width = type === 'bud' ? BUD.open : type === 'web' ? 96 : type === 'mushroom' ? 74 : type === 'puff' ? 72 : type === 'leaf' ? lerp(90, 74, d) : lerp(98, 72, d) * rand(0.94, 1.08);
     const half = width / 2 + 8;
     const p = makePlatform(type, rand(half, W - half), genY, width);
+    if (type === 'bud') { p.w = BUD.closed; p.room = BUD.open; p.bloom = 0; }
     if (type === 'leaf') {
       p.amp = rand(45, lerp(80, 125, d));
       p.cx = clamp(p.x, half + p.amp, W - half - p.amp);
@@ -413,7 +431,7 @@ function placeExtras(prev, p, gap, m) {
 function placeVine(prev, p, gap) {
   const y = p.y + gap * 0.5;
   // Treibende Blätter zählen mit ihrer ganzen Strecke
-  const clear = (q, x, room) => (q.amp ? abs(q.cx - x) - q.amp : abs(wrapDx(q.x, x))) > q.w / 2 + room;
+  const clear = (q, x, room) => (q.amp ? abs(q.cx - x) - q.amp : abs(wrapDx(q.x, x))) > (q.room ?? q.w) / 2 + room;
   const fits = (right) => {
     const x = right ? W - 50 : 50;
     return [p, prev].every((q) => clear(q, x, 50 + BODY)) && platforms.every((q) => abs(q.y - y) > 34 || clear(q, x, 60));
@@ -446,7 +464,9 @@ function step(h) {
     q.dipV += (-260 * q.dip - 13 * q.dipV) * h;
     q.dip += q.dipV * h;
     if (q.gone) q.gone += h;
+    if (q.bloom > 0 && q.bloom < 1) { q.bloom = min(1, q.bloom + h / BUD.time); q.w = lerp(BUD.closed, BUD.open, q.bloom); }
   }
+  for (const it of items) if (it.rise > 0) { it.rise = max(0, it.rise - h / 0.22); it.y = it.top + it.lift * it.rise ** 2; }
   updateHazards(h);
   animatePlayer(h);
   if (state === 'over') { stepOver(h); return; }
@@ -473,10 +493,11 @@ function step(h) {
   // Vertikal
   const oldY = p.y;
   if (p.boost) stepBoost(h);
+  else if (p.web) stepWeb(h);
   else if (p.glide > 0 && p.vy > 0) { p.glide -= h; approach(p, 'y', 'vy', 130, 6, h); }
   else { p.y += p.vy * h + 0.5 * GRAVITY * h * h; p.vy += GRAVITY * h; }
 
-  if (p.vy > 0 && !p.boost) land(oldY);
+  if (p.vy > 0 && !p.boost && !p.web) land(oldY);
   leaveTrail(h);
   if (state !== 'play') return;
 
@@ -521,17 +542,22 @@ function land(oldY) {
   }
   if (hit) {
     p.y = hit.y;
-    hit.dipV = hit.type === 'mushroom' ? 260 : 120;
+    hit.dipV = hit.type === 'mushroom' ? 260 : hit.type === 'web' ? 0 : 120;
     landingBurst(p.x, hit.y, hit.type);
     track(hit.type);
     if (hit.type === 'mushroom') {
       bounce(JUMP_HEIGHT * MUSHROOM_FACTOR, 0.45);
       spawn('spore', p.x, hit.y - 2, 26, { colors: ['#FBE7C6', '#F3C6BC', '#FAF5E8'], angle: -PI / 2, spread: 1.7, v0: 40, v1: 210, r0: 2, r1: 6, l0: 0.6, l1: 1.5, g: -12, w: 26 });
       audio.mushroom();
+    } else if (hit.type === 'web') {
+      p.web = { q: hit, t: 0, depth: WEB.depth * clamp(p.vy / 700, 0.6, 1) };
+      p.glide = 0;
+      audio.web(false);
     } else {
       bounce(state === 'menu' ? 118 : JUMP_HEIGHT, 0.6);
       audio.jump();
     }
+    if (hit.bloom === 0) openBud(hit);
     if (hit.type === 'puff') {
       hit.gone = 0.001;
       spawn('seed', hit.x, hit.y + 6, 18, { v0: 20, v1: 120, r0: 5, r1: 8, l0: 1.2, l1: 2.6, g: 14, w: 30, colors: ['#FFFFFF', '#FAF5E8'] });
@@ -544,6 +570,42 @@ function land(oldY) {
     bounce(JUMP_HEIGHT, 0.6);
     audio.jump();
   }
+}
+
+/** Lässt eine Knospe aufblühen; ihre Tropfen steigen entlang der voraussichtlichen Flugbahn auf. */
+function openBud(q) {
+  const p = player;
+  q.bloom = 0.001;
+  const v = jumpSpeed(JUMP_HEIGHT);
+  for (const [i, up] of BUD.dew.entries()) {
+    const t = (v - Math.sqrt(v * v - 2 * GRAVITY * up)) / GRAVITY;
+    items.push({ kind: 'dew', x: mod(p.x + clamp(p.vx, -220, 220) * t, W), y: q.y - 8, top: q.y - 20 - up, lift: up + 12, rise: 1, ph: i * 0.6 });
+  }
+  spawn('petal', q.x, q.y, 14, { colors: ['#E39BA8', '#F3C1C4', '#FAF5E8'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 170, r0: 3, r1: 6, w: 26 });
+  audio.bloom();
+}
+
+/** Einsinken und Zurückfedern folgen einer halben Sinuskurve und sind so unabhängig von der Bildrate. */
+function stepWeb(h) {
+  const p = player, { q, depth } = p.web;
+  p.web.t += h;
+  const a = (p.web.t / WEB.time) * PI;
+  const dx = clamp(wrapDx(p.x, q.x), -q.w / 2 + 8, q.w / 2 - 8);
+  p.x = mod(q.x + dx, W);                             // Zielen geht nur innerhalb des Netzes
+  q.sagX = dx;
+  if (a < PI) {
+    q.sag = sin(a) * depth;
+    p.y = q.y + q.sag;
+    p.vy = ((cos(a) * depth) / WEB.time) * PI;
+    return;
+  }
+  p.web = null;
+  p.y = q.y;
+  q.sag = 0;
+  q.dipV = -240;                                      // das Netz schwingt nach
+  bounce(JUMP_HEIGHT * WEB.factor, 0.7);
+  spawn('dot', p.x, q.y, 12, { colors: ['#CFEAF0', '#FFFFFF'], angle: -PI / 2, spread: 1.3, v0: 50, v1: 190, r0: 1, r1: 3, l0: 0.4, l1: 0.9, w: 30 });
+  audio.web(true);
 }
 
 function bounce(height, squash) {
@@ -582,10 +644,12 @@ function stepBoost(h) {
 function collect() {
   const p = player;
   for (const it of items) {
+    if (it.rise > 0.5) continue;                      // Tropfen löst sich gerade erst aus der Knospe
     if (abs(wrapDx(p.x, it.x)) > 31 || abs(p.y - 20 - it.y) > 34) continue;
     if (it.kind === 'bee' || it.kind === 'chute') {
       if (p.boost) continue;
       p.boost = { kind: it.kind, t: 0, dur: it.kind === 'bee' ? 2.1 : 2.8, trail: 0 };
+      if (p.web) { p.web.q.sag = 0; p.web = null; }
       p.glide = 0; p.stun = 0;
       audio.power();
       track(it.kind);
@@ -617,7 +681,7 @@ function updateHazards(h) {
 
 function hitHazards(oldY) {
   const p = player;
-  if (p.boost || p.safe > 0) return;
+  if (p.boost || p.web || p.safe > 0) return;
   for (const z of hazards) {
     if (z.away) continue;
     const bug = z.kind === 'bug';
@@ -1240,6 +1304,62 @@ const DRAW = {
     ctx.beginPath(); ctx.moveTo(-w, 19); ctx.bezierCurveTo(-w * 0.95, -8, w * 0.95, -8, w, 19); ctx.quadraticCurveTo(0, 27, -w, 19); ctx.fill();
     ctx.fillStyle = '#FAF5E8';
     for (const [x, y, rx, ry] of [[-22, 10, 6, 4], [-4, 5, 8, 4], [17, 9, 6, 4], [4, 17, 4, 2.6], [-31, 17, 3, 2], [30, 17, 3, 2]]) { ellipse(x, y, rx, ry); ctx.fill(); }
+  },
+
+  bud(p) {
+    const o = p.bloom ? 1 + 2.2 * (p.bloom - 1) ** 3 + 1.2 * (p.bloom - 1) ** 2 : 0;   // schwingt leicht über
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#7BA56F'; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(0, 18); ctx.quadraticCurveTo(p.flip * 6, 34, p.flip * -3, 54); ctx.stroke();
+    at(p.flip * 2, 38, p.flip > 0 ? -0.35 : PI + 0.35, () => { ctx.fillStyle = '#8DB580'; leafShape(24, 9); ctx.fill(); });
+    const sway = o ? 0 : sin(time * 1.8 + p.ph) * 0.05;
+    // Blütenblätter fächern sich aus der Knospe zu einer breiten, flachen Schale auf
+    for (const [row, colors, n, size] of [[0, ['#CB7F93', '#D68E9F'], 4, 1], [1, ['#EBA9B2', '#F3C1C4'], 3, 0.84]]) {
+      for (let i = n; i >= 0; i--) {
+        for (const k of i ? [-1, 1] : [1]) {
+          const side = i / n;
+          at(k * side * 5, 20, -PI / 2 + k * side * lerp(0.42, 1.36, o) + sway, () => {
+            ctx.fillStyle = colors[(i + row) % 2];
+            leafShape(lerp(31, 25 + side * 40, o) * size, lerp(12, 13, o)); ctx.fill();
+          });
+        }
+      }
+    }
+    if (o > 0.3) {
+      ctx.fillStyle = '#F6D365'; ellipse(0, 9, 17 * o, 6 * o); ctx.fill();
+      ctx.fillStyle = '#E0AE45';
+      ctx.beginPath();
+      for (let i = -3; i <= 3; i++) { const x = i * 4.4 * o, y = 6 + abs(i) * 0.7; ctx.moveTo(x + 1.6, y); ctx.arc(x, y, 1.6, 0, TAU); }
+      ctx.fill();
+    }
+    for (const k of [-1, 0, 1]) at(0, 24, -PI / 2 + k * lerp(0.55, 1.25, o) + sway, () => { ctx.fillStyle = k ? '#8DB580' : '#A8C69F'; leafShape(lerp(k ? 24 : 18, k ? 30 : 10, o), 9); ctx.fill(); });
+  },
+
+  web(p) {
+    const hw = p.w / 2, sx = p.sagX || 0, sag = 5 + (p.sag || 0) + p.dip;
+    ctx.translate(0, -p.dip);                         // nur die Fäden schwingen, die Astgabel steht fest
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#9A6B52'; ctx.lineWidth = 6.5;
+    ctx.beginPath(); ctx.moveTo(-hw - 3, -7); ctx.bezierCurveTo(-hw - 2, 34, -16, 38, p.flip * 2, 64); ctx.moveTo(hw + 3, -7); ctx.bezierCurveTo(hw + 2, 34, 16, 38, p.flip * 2, 64); ctx.stroke();
+    ctx.strokeStyle = '#CB9873'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-hw - 4, -6); ctx.bezierCurveTo(-hw - 3, 32, -17, 37, p.flip * 2 - 1, 60); ctx.stroke();
+    sprout(-hw - 3, -6, 0.8, -0.3); sprout(hw + 3, -6, 0.7, 0.3);
+    // y eines Fadens an der Stelle x: hängt unter der Figur am tiefsten durch
+    const depth = (x, row) => { const u = x < sx ? (x + hw) / (sx + hw) : (hw - x) / (hw - sx); return row * 9 * (1 - (x / hw) ** 2) + sag * sin(clamp(u, 0, 1) * PI / 2) * (1 - row * 0.16); };
+    ctx.strokeStyle = 'rgba(255,255,255,.92)';
+    for (let row = 0; row < 4; row++) {
+      ctx.lineWidth = row ? 1.1 : 2.2;
+      ctx.beginPath();
+      for (let i = 0; i <= 12; i++) { const x = lerp(-hw, hw, i / 12); ctx.lineTo(x, depth(x, row)); }
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    for (let i = -3; i <= 3; i++) { const x = i * hw * 0.24; ctx.moveTo(x, depth(x, 0)); ctx.lineTo(x * 0.8, depth(x * 0.8, 3)); }
+    ctx.stroke();
+    ctx.fillStyle = '#A9DCE8'; ctx.strokeStyle = 'rgba(90,150,165,.7)'; ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    for (const [k, row, r] of [[-0.72, 0, 3], [-0.3, 1, 2.6], [0.1, 0, 3.2], [0.46, 2, 2.4], [0.76, 0, 2.8], [-0.12, 3, 2.4]]) { const x = k * hw, y = depth(x, row) + r * 0.7; ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); }
+    ctx.fill(); ctx.stroke();
   },
 
   flower(p) {
@@ -2349,7 +2469,7 @@ function endRun(title = 'Sanft gelandet') {
   garden.top = max(garden.top, metres());
   settleRun();
   updateBadge();
-  Object.assign(player, { boost: null, glide: 0, stun: 0, safe: 0 });
+  Object.assign(player, { boost: null, web: null, glide: 0, stun: 0, safe: 0 });
   audio.stopHum();
   audio.gameOver();
   overT = 0;
