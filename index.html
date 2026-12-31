@@ -99,24 +99,33 @@
     </header>
     <p class="balance"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><strong id="balance">0</strong> Tautropfen</p>
     <div class="tabs" role="tablist" aria-label="Bereiche">
-      <button role="tab" id="tabSkins" aria-controls="panelSkins" aria-selected="false" tabindex="-1">Skins</button>
+      <button role="tab" id="tabSkins" aria-controls="panelSkins" aria-selected="true">Skins</button>
       <button role="tab" id="tabThemes" aria-controls="panelThemes" aria-selected="false" tabindex="-1">Tageszeiten</button>
-      <button role="tab" id="tabQuests" aria-controls="panelQuests" aria-selected="true">Quests</button>
+      <button role="tab" id="tabQuests" aria-controls="panelQuests" aria-selected="false" tabindex="-1">Quests</button>
     </div>
     <div class="tab-body">
-      <div role="tabpanel" id="panelSkins" aria-labelledby="tabSkins" hidden>
-        <p class="soon"><b>Bald</b>Hier ziehen neue Waldgeister ein. Sammle schon mal Tautropfen.</p>
+      <div role="tabpanel" id="panelSkins" aria-labelledby="tabSkins">
+        <ul class="cards" id="skinList"></ul>
       </div>
       <div role="tabpanel" id="panelThemes" aria-labelledby="tabThemes" hidden>
         <p class="soon"><b>Bald</b>Hier wählst du die Tageszeit für deinen Garten. Sammle schon mal Tautropfen.</p>
       </div>
-      <div role="tabpanel" id="panelQuests" aria-labelledby="tabQuests">
+      <div role="tabpanel" id="panelQuests" aria-labelledby="tabQuests" hidden>
         <ul id="questList"></ul>
         <p class="note">Geschaffte Quests werden nach dem Run durch neue ersetzt.</p>
       </div>
     </div>
   </div>
 </dialog>
+<template id="skinItem"><li>
+  <canvas width="72" height="72" aria-hidden="true"></canvas>
+  <div>
+    <b></b>
+    <span class="card-note"></span>
+    <span class="price"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><span></span></span>
+  </div>
+  <button></button>
+</li></template>
 <template id="questItem"><li>
   <span class="quest-text"></span>
   <span class="quest-reward"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><span></span></span>

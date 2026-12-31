@@ -198,6 +198,18 @@ h2 { font-size: calc(var(--u) * 25); font-weight: 800; }
   cursor: pointer;
   transition: background .2s;
 }
+.secondary { position: relative; }
+.secondary.ready::after {                            /* Badge: Freischaltung möglich */
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: calc(var(--u) * 6);
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--cream);
+  border-radius: 50%;
+  background: #b9603f;
+}
 .secondary:hover { background: rgb(168 198 159 / .85); }
 #overScreen .secondary { margin-top: calc(var(--u) * 6); }
 /* Nebeneinander, damit die Blume über dem Startfeld sichtbar bleibt */
@@ -262,7 +274,7 @@ kbd {
 
 /* Gewächshaus */
 #greenhouse {
-  width: min(calc(var(--u) * 384), 100vw - 20px);
+  width: min(max(calc(var(--u) * 384), 340px), 100vw - 20px);   /* im Querformat breiter als die Bühne */
   max-height: min(calc(var(--u) * 620), 100dvh - 24px - var(--safe-t) - var(--safe-b));
   margin: auto;
   padding: 0;
@@ -282,7 +294,7 @@ kbd {
 .tabs button {
   flex: 1 1 auto;
   min-height: 44px;
-  padding: 0 calc(var(--u) * 8);
+  padding: 0 4px;
   border: 0;
   border-radius: 99px;
   background: none;
@@ -294,6 +306,41 @@ kbd {
 }
 .tabs button[aria-selected="true"] { background: var(--cream); box-shadow: 0 2px 8px rgb(90 80 60 / .2); }
 .tab-body { overflow-y: auto; min-height: min(calc(var(--u) * 270), 40dvh); overscroll-behavior: contain; }
+.cards { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--u) * 10); padding: 0; list-style: none; }
+.cards li {
+  display: grid;
+  grid-template-columns: calc(var(--u) * 68) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: calc(var(--u) * 10);
+  padding: calc(var(--u) * 8) calc(var(--u) * 12) calc(var(--u) * 8) calc(var(--u) * 8);
+  border: 2px solid transparent;
+  border-radius: calc(var(--u) * 20);
+  background: rgb(255 255 255 / .6);
+}
+.cards li.on { border-color: #7fa974; }
+.cards canvas { width: 100%; aspect-ratio: 1; border-radius: calc(var(--u) * 14); background: linear-gradient(#cfe4da, #f4efd9); }
+.cards b { display: block; font-size: max(13px, calc(var(--u) * 16)); line-height: 1.2; }
+.card-note { display: block; font-size: max(12px, calc(var(--u) * 13)); color: #566050; line-height: 1.25; }
+.price { display: block; margin-top: 2px; font-size: max(13px, calc(var(--u) * 15)); font-weight: 800; }
+.price[hidden] { display: none; }
+.cards button {
+  width: max(84px, calc(var(--u) * 104));
+  min-height: 44px;
+  padding: 4px calc(var(--u) * 6);
+  border: 0;
+  border-radius: 99px;
+  color: var(--ink);
+  font: inherit;
+  font-size: max(12px, calc(var(--u) * 14));
+  font-weight: 750;
+  line-height: 1.15;
+  cursor: pointer;
+}
+.cards .unlock { background: var(--butter); color: #4d4424; }
+.cards .equip { background: rgb(168 198 159 / .7); }
+.cards .equipped { background: none; color: #4c6b43; }
+.cards .unlock[aria-disabled="true"] { background: rgb(90 100 75 / .14); color: #566050; }
+.cards [aria-disabled="true"] { cursor: default; }
 #questList { display: grid; gap: calc(var(--u) * 10); padding: 0; list-style: none; }
 #questList li {
   display: grid;
