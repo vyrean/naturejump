@@ -1186,6 +1186,8 @@ function glowSprite(color) {
 const FIREFLY = glowSprite('238,255,150');
 const LANTERN = glowSprite('255,178,120');
 const POLLEN = glowSprite('255,214,90');
+const ROSELIGHT = glowSprite('255,150,190');
+const MOONLIGHT = glowSprite('150,205,255');
 const glowAt = (sprite, x, y, rx, ry = rx) => ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
 
 function drawFireflies(rise) {
@@ -1461,6 +1463,28 @@ const DRAW = {
   },
 };
 
+/** Nächtliches Leuchten hinter (back) und auf (front) den Plattformen. */
+const NIGHT_LIGHT = {
+  mushroom: { back: (p) => glowAt(LANTERN, 0, 14, p.w * 1.2, 66) },
+  bud: {
+    back: (p) => glowAt(ROSELIGHT, 0, 10, p.w * 0.7 + 32, 60),
+    front(p) {                                        // Licht im Herzen der Blüte
+      const o = p.bloom || 0;
+      glowAt(POLLEN, 0, lerp(8, 6, o), lerp(15, 40, o), lerp(20, 17, o));
+    },
+  },
+  web: {
+    back: (p) => glowAt(MOONLIGHT, 0, 14, p.w * 0.95, 58),
+    front(p) {                                        // Tautropfen funkeln im Mondlicht
+      ctx.fillStyle = '#F2FCFF';
+      for (const [i, k] of [-0.72, -0.1, 0.4, 0.76].entries()) {
+        const s = sin(time * 1.9 + i * 1.7 + p.ph);
+        if (s > 0.1) sparkle(k * p.w * 0.5, 5 + (1 - k * k) * 5 + ((p.sag || 0) + p.dip) * (1 - abs(k)), 2 + s * 5);
+      }
+    },
+  },
+};
+
 function drawPlatform(p) {
   if (p.y < cam - 60) return;
   const age = clamp((time - p.born) * 2.5, 0, 1);
@@ -1469,13 +1493,16 @@ function drawPlatform(p) {
   ctx.translate(p.x, p.y + p.dip);
   ctx.scale(grow, grow);
   ctx.globalAlpha = p.gone ? max(0, 1 - p.gone * 3) : age;
-  if (theme.lit && p.type === 'mushroom') {
-    const a = ctx.globalAlpha;
-    ctx.globalAlpha = a * (0.75 + 0.2 * sin(time * 1.5 + p.ph));
-    glowAt(LANTERN, 0, 14, p.w * 1.2, 66);
+  const a = ctx.globalAlpha;
+  const light = theme.lit && NIGHT_LIGHT[p.type];
+  const pulse = 0.75 + 0.2 * sin(time * 1.5 + p.ph);
+  if (light) {
+    ctx.globalAlpha = a * pulse;
+    light.back(p);
     ctx.globalAlpha = a;
   }
   DRAW[p.type](p);
+  if (light && light.front) { ctx.globalAlpha = a * pulse; light.front(p); }
   ctx.restore();
 }
 
@@ -1506,6 +1533,7 @@ function drawButterfly(x, y, s, pace) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
+  if (theme.lit) glowAt(LANTERN, 0, 0, 92 + 6 * sin(time * 2));
   ctx.lineCap = ctx.lineJoin = 'round';
   const open = 0.72 + 0.28 * sin(time * pace);
   for (const k of [-1, 1]) {
