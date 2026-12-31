@@ -32,7 +32,14 @@ const SUN_POINTS = 15;
 const SUN_DEW = 3;                                   // ein Sonnenstrahl zählt wie drei Tautropfen
 
 // Ab welcher Höhe (m) etwas auftaucht
-const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 350, bug: 400, chute: 480, vine: 600 };
+const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 350, bug: 400, chute: 480, vine: 600, butterfly: 2000 };
+// Flüge: Tempo nach oben, wie schnell es erreicht wird (1/s) und Dauer (s). Der Schmetterling trägt dreimal so hoch wie die Hummel.
+const FLIGHTS = {
+  bee: { speed: 640, grip: 5, dur: 2.1 },
+  chute: { speed: 390, grip: 4, dur: 2.8 },
+  butterfly: { speed: 860, grip: 4, dur: 4.9 },
+};
+const BUTTERFLY_CHANCE = 0.15;                       // Anteil an allen Flügen ab der Freischalthöhe
 // Knospe: Breite geschlossen und offen, Dauer des Aufblühens (s), Höhen der Bonus-Tropfen über der Blüte, Häufigkeit
 const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146], weight: 0.255 };
 // Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s), Häufigkeit
@@ -50,9 +57,10 @@ const TOASTS = [
   [220, 'Von Blüte zu Blüte: Deine Bonuspunkte steigen'],
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
   [UNLOCK.web, 'Spinnennetze federn: einsinken, zielen, abheben'],
-  // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
+  // Mit drittem Wert: Der Hinweis wartet, bis das erste davon ins Bild kommt
   [UNLOCK.bug, 'Psst, hier schlafen Marienkäfer', 'bug'],
   [UNLOCK.vine, 'Vorsicht, dornige Ranken tragen dich nur einmal', 'vine'],
+  [UNLOCK.butterfly, 'Ein seltener Schmetterling! Er trägt dich besonders weit', 'butterfly'],
 ];
 
 /* ───────────── 2 · Helfer ───────────── */
@@ -234,6 +242,12 @@ const audio = {
       this.tone({ f: f * 2.76, gain: 0.018, decay: 0.9, at });
     });
   },
+  /** Leise Tonleiter, die den Schmetterlingsflug begleitet. */
+  flutter(n) {
+    if (!this.ready) return;
+    this.pluck(this.scale[min(n - 1, 10)], 0.45);
+    this.breath({ f: 1500, q: 0.8, gain: 0.03, decay: 0.25, attack: 0.08 });
+  },
   startHum() {
     if (!this.ready || this.hum) return;
     const osc = this.ctx.createOscillator();
@@ -268,7 +282,7 @@ let state = 'menu';       // menu | play | pause | over
 let time = 0;             // läuft immer, treibt Animationen
 let cam = 0;              // Welt-y der oberen Bildschirmkante
 let platforms = [], items = [], hazards = [], particles = [], floaters = [];
-let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0;
+let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0, greeted = false;   // greeted = sicherer Schmetterling ist gesetzt
 let combo = 0, woodHit = false;   // Blüten in Folge; ob die Combo schon einmal Holz berührt hat
 let maxClimb = 0, bonus = 0, chain = 0, chainT = 0, toastIndex = 0, overT = 0;
 let best = parseInt(store.get('best'), 10) || 0;
@@ -292,6 +306,7 @@ function resetWorld() {
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
   items = []; hazards = []; floaters = []; marks = [];
   maxClimb = bonus = combo = chain = toastIndex = puffRun = sincePower = 0;
+  greeted = false;
   sinceVine = VINE_GAP.max;                           // die erste Ranke kommt bald nach dem Freischalten
   genY = FLOWER_Y;
   lastMain = platforms[0];
@@ -413,11 +428,18 @@ function fillAhead() {
 function placeExtras(prev, p, gap, m) {
   const still = p.type === 'log' || p.type === 'puff';
 
+  if (!greeted && m >= UNLOCK.butterfly && still) {
+    // Der erste Schmetterling ist sicher und zählt nicht für die Abstände der übrigen Flüge
+    greeted = true;
+    items.push({ kind: 'butterfly', x: p.x, y: p.y - 44, ph: rand(TAU) });
+    return;
+  }
   if (p.type === 'mushroom' && rand() < 0.75) {
     // Sonnenstrahlen in der langen Flugbahn über dem Pilz
     for (let i = 0; i < 3; i++) items.push({ kind: 'sun', x: p.x, y: p.y - 190 - i * 52, ph: rand(TAU) });
   } else if (sincePower > 4200 && m >= UNLOCK.bee && still && rand() < 0.3) {
-    items.push({ kind: m >= UNLOCK.chute && rand() < 0.5 ? 'chute' : 'bee', x: p.x, y: p.y - 44, ph: rand(TAU) });
+    const kind = m >= UNLOCK.butterfly && rand() < BUTTERFLY_CHANCE ? 'butterfly' : m >= UNLOCK.chute && rand() < 0.5 ? 'chute' : 'bee';
+    items.push({ kind, x: p.x, y: p.y - 44, ph: rand(TAU) });
     sincePower = 0;
     return;
   } else if (rand() < 0.3) {
@@ -538,8 +560,8 @@ function step(h) {
   track('height', metres(), true);
 
   if (toastIndex < TOASTS.length) {
-    const [from, text, hazard] = TOASTS[toastIndex];
-    if (metres() >= from && (!hazard || hazards.some((z) => z.kind === hazard && z.y > cam))) {
+    const [from, text, sight] = TOASTS[toastIndex];
+    if (metres() >= from && (!sight || [...hazards, ...items].some((z) => z.kind === sight && z.y > cam))) {
       if (hints) showToast(text);
       toastIndex++;
     }
@@ -673,17 +695,21 @@ function leaveTrail(h) {
 function stepBoost(h) {
   const p = player, b = p.boost;
   b.t += h;
-  const bee = b.kind === 'bee';
-  approach(p, 'y', 'vy', bee ? -640 : -390, bee ? 5 : 4, h);
+  const { speed, grip } = FLIGHTS[b.kind];
+  approach(p, 'y', 'vy', -speed, grip, h);
+  if (b.kind === 'butterfly' && b.t > b.note * 0.42) audio.flutter(b.note++);
   if ((b.trail -= h) <= 0) {
     b.trail += 0.035;
-    if (bee) spawn('dot', p.x, p.y + 6, 1, { colors: ['#F6D365', '#FBE7A8'], v0: 5, v1: 30, r0: 1.5, r1: 3.5, g: 26, w: 16 });
+    if (b.kind === 'butterfly') {
+      spawn('petal', p.x, p.y - 4, 1, { colors: ['#E8A598', '#F6D365', '#FAF5E8', '#D98A6C'], v0: 10, v1: 60, r0: 2, r1: 4, l0: 0.8, l1: 1.6, g: 40, w: 34 });
+      if (rand() < 0.5) spawn('star', p.x, p.y - 14, 1, { colors: ['#FFF3B8', '#FFFFFF'], v0: 5, v1: 30, r0: 1.6, r1: 3.2, g: 12, w: 34 });
+    } else if (b.kind === 'bee') spawn('dot', p.x, p.y + 6, 1, { colors: ['#F6D365', '#FBE7A8'], v0: 5, v1: 30, r0: 1.5, r1: 3.5, g: 26, w: 16 });
     else spawn(rand() < 0.4 ? 'seed' : 'dot', p.x, p.y - 20, 1, { colors: ['#FFFFFF', '#FAF5E8'], v0: 5, v1: 30, r0: 2, r1: 4, g: 18, w: 22 });
   }
   if (b.t > b.dur) {
     p.boost = null;
     p.safe = 0.5;
-    if (bee) audio.stopHum(); else p.glide = 1.8;
+    if (b.kind === 'bee') audio.stopHum(); else if (b.kind === 'chute') p.glide = 1.8;
   }
 }
 
@@ -692,9 +718,9 @@ function collect() {
   for (const it of items) {
     if (it.rise > 0.5) continue;                      // Tropfen löst sich gerade erst aus der Knospe
     if (abs(wrapDx(p.x, it.x)) > 31 || abs(p.y - 20 - it.y) > 34) continue;
-    if (it.kind === 'bee' || it.kind === 'chute') {
+    if (FLIGHTS[it.kind]) {
       if (p.boost) continue;
-      p.boost = { kind: it.kind, t: 0, dur: it.kind === 'bee' ? 2.1 : 2.8, trail: 0 };
+      p.boost = { kind: it.kind, t: 0, dur: FLIGHTS[it.kind].dur, trail: 0, note: 1 };
       if (p.web) { p.web.q.sag = 0; p.web = null; }
       p.glide = 0; p.stun = 0;
       audio.power();
@@ -1475,6 +1501,37 @@ function drawBee(x, y, s) {
   ctx.restore();
 }
 
+/** Schmetterling von vorn, die Flügel klappen um die Körperachse; pace = Flügelschlag. */
+function drawButterfly(x, y, s, pace) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  const open = 0.72 + 0.28 * sin(time * pace);
+  for (const k of [-1, 1]) {
+    ctx.save();
+    ctx.scale(k * open, 1);
+    ctx.strokeStyle = '#9A5A48'; ctx.lineWidth = 2.4;
+    ctx.fillStyle = '#F0BE5E';                        // Hinterflügel
+    ctx.beginPath(); ctx.moveTo(2, 4); ctx.bezierCurveTo(26, 0, 46, 14, 38, 32); ctx.bezierCurveTo(33, 43, 26, 34, 22, 40); ctx.bezierCurveTo(12, 40, 4, 22, 2, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#E58F6E';                        // Vorderflügel
+    ctx.beginPath(); ctx.moveTo(2, 4); ctx.bezierCurveTo(6, -22, 34, -46, 54, -36); ctx.bezierCurveTo(66, -28, 54, 6, 34, 10); ctx.bezierCurveTo(20, 12, 8, 8, 2, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#F9D3A8';
+    ctx.beginPath(); ctx.moveTo(9, 1); ctx.bezierCurveTo(14, -15, 30, -29, 43, -25); ctx.bezierCurveTo(46, -13, 38, 2, 28, 4); ctx.bezierCurveTo(20, 5, 14, 4, 9, 1); ctx.fill();
+    ctx.fillStyle = '#FAF5E8';
+    for (const [px, py, pr] of [[50, -28, 3], [53, -18, 2.4], [48, -7, 2.2], [33, 27, 2.8], [26, 33, 2]]) { circle(px, py, pr); ctx.fill(); }
+    ctx.fillStyle = '#C9705F'; ellipse(22, 20, 5, 6.5, -0.5); ctx.fill();
+    ctx.restore();
+  }
+  ctx.strokeStyle = '#6B5344'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.moveTo(-1, -14); ctx.quadraticCurveTo(-4, -28, -13, -31); ctx.moveTo(1, -14); ctx.quadraticCurveTo(4, -28, 13, -31); ctx.stroke();
+  ctx.fillStyle = '#6B5344';
+  for (const k of [-1, 1]) { circle(k * 13, -31, 2.2); ctx.fill(); }
+  ellipse(0, 6, 4.6, 19); ctx.fill();
+  circle(0, -13, 5.4); ctx.fill();
+  ctx.restore();
+}
+
 function drawChute(x, y, s) {
   ctx.save();
   ctx.translate(x, y);
@@ -1498,10 +1555,12 @@ function drawChute(x, y, s) {
 function drawItem(it) {
   const y = it.y + sin(time * 2.4 + it.ph) * 3;
   if (y < cam - 40) return;
-  if (it.kind === 'bee' || it.kind === 'chute') {
+  if (FLIGHTS[it.kind]) {
     ctx.fillStyle = 'rgba(255,248,220,.55)';
     circle(it.x, y, 27 + sin(time * 3) * 2); ctx.fill();
-    if (it.kind === 'bee') drawBee(it.x, y + 2, 0.95); else drawChute(it.x, y + 4, 0.75);
+    if (it.kind === 'bee') drawBee(it.x, y + 2, 0.95);
+    else if (it.kind === 'butterfly') drawButterfly(it.x, y, 0.62, 5);
+    else drawChute(it.x, y + 4, 0.75);
   } else if (it.kind === 'dew') {
     const g = ctx.createLinearGradient(it.x - 5, y - 9, it.x + 5, y + 8);
     g.addColorStop(0, '#F2FCFD'); g.addColorStop(1, '#7FBFCF');
@@ -1862,8 +1921,10 @@ function drawSprite(p = player, skin = SKINS[garden.skin]) {
   const over = p === player && state === 'over';
   const chute = (p.boost && p.boost.kind === 'chute') || p.glide > 0 || over;
   const bee = p.boost && p.boost.kind === 'bee';
+  const fly = p.boost && p.boost.kind === 'butterfly';
   ctx.rotate(p.lean);
   if (chute) drawChute(0, -72, 1.15);
+  if (fly) drawButterfly(0, -22, 1.05, 17);
   if (bee) { ctx.save(); ctx.scale(p.look < 0 ? -1 : 1, 1); drawBee(0, 6, 1.5); ctx.restore(); ctx.translate(0, -8); }
   const sy = p.sq, sx = 1 / Math.sqrt(sy);
   ctx.scale(sx, sy);
@@ -1913,7 +1974,7 @@ function drawSprite(p = player, skin = SKINS[garden.skin]) {
 
   skin.front?.(p);
 
-  if (bee || chute) {                                 // Ärmchen
+  if (bee || fly || chute) {                                 // Ärmchen
     ctx.strokeStyle = skin.line; ctx.lineWidth = 4;
     ctx.beginPath();
     if (chute) { ctx.moveTo(-15, -27); ctx.quadraticCurveTo(-12, -40, -2, -45); ctx.moveTo(15, -27); ctx.quadraticCurveTo(12, -40, 2, -45); }

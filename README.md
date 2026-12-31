@@ -25,6 +25,8 @@ Bestäubungs-Combo: Pusteblumen, Pilze und Knospen nacheinander zu treffen erhö
 
 Knospen (ab 120 m) blühen bei der ersten Landung auf, werden breiter und geben drei Tautropfen. In Spinnennetze (ab 350 m) sinkt man kurz ein, kann dabei zielen und fliegt 2,8-mal so hoch wie normal. Die Werte stehen in `BUD` und `WEB`.
 
+Bei etwa 2.000 m wartet in jedem Run ein Schmetterling, weitere erscheinen danach nur selten. Der Schmetterling funktioniert wie die Hummel, trägt aber dreimal so hoch (`FLIGHTS`, `BUTTERFLY_CHANCE`).
+
 Auf 500, 1.000, 2.000, 3.000, 5.000 und 10.000 m stehen verzierte Meilensteine (Tabelle `MILESTONES`). Eine Blumengirlande hängt auf der größten bisher erreichten Höhe. Sie richtet sich nach Metern, nicht nach dem Punkte-Highscore.
 
 Tautropfen wandern nach jedem Run ins dauerhafte Guthaben, Sonnenstrahlen zählen dreifach. Drei Garten-Quests geben Extra-Tautropfen, ihr Stand steht im Gewächshaus.
