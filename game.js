@@ -646,17 +646,86 @@ function animatePlayer(h) {
 const canvas = document.getElementById('game');
 let ctx = canvas.getContext('2d', { alpha: false });  // zeigt für Vorschaubilder kurz auf eine andere Fläche
 
-// [Höhe in m, oben, Mitte, unten]: Morgennebel → Pfirsich → Lavendel
-const SKY = [
-  [0, '#C9E0D8', '#EDF1DF', '#FAF5E8'],
-  [180, '#C4DDD2', '#F5EDD2', '#FBE3B8'],
-  [450, '#F0B79E', '#F8D2A9', '#FCE9C2'],
-  [800, '#C99DB6', '#EDB5A6', '#F9D3AA'],
-  [1200, '#9088BA', '#C1A3C6', '#EDBDB8'],
-  [2000, '#66639C', '#9587B9', '#CFA9C2'],
-].map(([m, ...c]) => [m, ...c.map(rgb)]);
+/*
+ * Tageszeiten bestimmen die gesamte Lichtstimmung, der Himmel verändert sich darin weiter mit der Höhe.
+ * sky   = [Höhe in m, oben, Mitte, unten]
+ * tint  = [Farbe, Stärke]: Lichtfarbe, die Landschaft und Wiese einfärbt
+ * hills, trees, house = eigene Farben statt der eingefärbten
+ * glow  = Schein von innen nach außen, disk = Farbe des Gestirns unten und oben, sun = [y unten, y oben, r unten, r oben]
+ * stars = Sternenhelligkeit in der Höhe m, cloud = Weißanteil von Licht- und Schattenseite, beam = Stärke der Lichtstrahlen
+ * air   = was durch die Luft schwebt
+ */
+const highStars = (m) => clamp((m - 900) / 700, 0, 1);
+const THEMES = {
+  dawn: {
+    name: 'Morgentau', note: 'Frisches Grün im Morgennebel', price: 0, page: '#CFE3DC',
+    sky: [
+      [0, '#C9E0D8', '#EDF1DF', '#FAF5E8'],
+      [180, '#C4DDD2', '#F5EDD2', '#FBE3B8'],
+      [450, '#F0B79E', '#F8D2A9', '#FCE9C2'],
+      [800, '#C99DB6', '#EDB5A6', '#F9D3AA'],
+      [1200, '#9088BA', '#C1A3C6', '#EDBDB8'],
+      [2000, '#66639C', '#9587B9', '#CFA9C2'],
+    ],
+    glow: ['255,246,208', '255,236,178', '255,222,160'], disk: ['#FFFAE2', '#FFE0AA'], sun: [0.31, 0.74, 30, 42],
+    stars: highStars, cloud: [0.62, 0.28], beam: 1, air: drawSeeds,
+  },
+  golden: {
+    name: 'Goldene Stunde', note: 'Tiefe Sonne und goldener Staub', price: 500, page: '#F3CD97',
+    sky: [
+      [0, '#EFB26F', '#F7CE92', '#FDE9BC'],
+      [180, '#EBA262', '#F5C285', '#FBDFAC'],
+      [450, '#DD8559', '#F0AC76', '#F8D09A'],
+      [800, '#C26A58', '#E29068', '#F4BC86'],
+      [1200, '#97546A', '#CC7767', '#EEA67C'],
+      [2000, '#6C4470', '#A9606F', '#DE9179'],
+    ],
+    tint: ['#EDAF45', 0.32],
+    glow: ['255,240,190', '255,214,130', '255,186,100'], disk: ['#FFF1C4', '#FFD08A'], sun: [0.47, 0.78, 40, 50],
+    stars: highStars, cloud: [0.42, 0.1], beam: 1.7,
+    air(rise) { drawDust(rise); drawSeeds(rise, '#FFE49A'); },
+  },
+  blossom: {
+    name: 'Kirschblüten-Brise', note: 'Blütenblätter rieseln durch Rosa', price: 1000, page: '#F7DEE0',
+    sky: [
+      [0, '#F3CDD6', '#FAE3E1', '#FFF5E9'],
+      [180, '#F0C2CF', '#F8DAD9', '#FDEEE1'],
+      [450, '#E9B0C5', '#F4CBD0', '#FBE2D6'],
+      [800, '#D5A0C2', '#ECB9C9', '#F7D3CE'],
+      [1200, '#B593C5', '#D7A9C8', '#F0C2CB'],
+      [2000, '#917FBC', '#BB97C5', '#E2B2C8'],
+    ],
+    tint: ['#F3C6B8', 0.18], hills: ['#EBC0CB', '#E8B4C1', '#EBC9C6', '#B4C99B'], trees: ['#F0B3C1', '#F7CDD5'],
+    glow: ['255,248,232', '255,234,220', '255,214,214'], disk: ['#FFFCF0', '#FFEBD8'], sun: [0.31, 0.74, 30, 42],
+    stars: highStars, cloud: [0.72, 0.38], beam: 0.8, air: drawFallingPetals,
+  },
+  night: {
+    name: 'Glühwürmchen-Nacht', note: 'Sterne, Mond und leuchtende Pilze', price: 1600, page: '#2B3063',
+    sky: [
+      [0, '#1B2150', '#30366F', '#5C5E98'],
+      [300, '#181D4A', '#2C3069', '#514F8E'],
+      [900, '#151640', '#2A2860', '#54488A'],
+      [2000, '#100F33', '#281F55', '#4B3A7A'],
+    ],
+    tint: ['#232A5E', 0.64], trees: ['#5E7F86', '#6B8C8C'], house: '#F7D58A',
+    glow: ['222,228,255', '176,186,240', '140,150,220'], disk: ['#FBF6DF', '#FBF6DF'], sun: [0.3, 0.3, 27, 27], moon: true,
+    stars: () => 1, cloud: [0.14, 0.05], beam: 0, lit: true, air: drawFireflies,
+  },
+};
+for (const t of Object.values(THEMES)) { t.sky = t.sky.map(([m, ...c]) => [m, ...c.map(rgb)]); t.tones = new Map(); }
+let theme = THEMES.dawn;
+
+/** Farbe im Licht der Tageszeit; k schwächt die Einfärbung ab. */
+function tone(hex, k = 1) {
+  if (!theme.tint) return hex;
+  const key = hex + k;
+  let c = theme.tones.get(key);
+  if (!c) theme.tones.set(key, c = '#' + mix(rgb(hex), rgb(theme.tint[0]), theme.tint[1] * k).map((v) => v.toString(16).padStart(2, '0')).join(''));
+  return c;
+}
 
 function skyAt(m) {
+  const SKY = theme.sky;
   let i = 0;
   while (i < SKY.length - 2 && m > SKY[i + 1][0]) i++;
   const a = SKY[i], b = SKY[i + 1];
@@ -672,14 +741,14 @@ function drawBackground() {
   const m = rise / PX_PER_M;
   const sky = skyAt(m);
   drawLight(sky, m);
-  drawStars(clamp((m - 900) / 700, 0, 1), rise);
+  drawStars(theme.stars(m), rise);
   drawSun(m);
   drawClouds(rise, 0.1, 0, 0.5, 0.75, sky);
   drawHills(rise, sky);
   drawClouds(rise, 0.26, 50, 0.85, 1.15, sky);
   drawFoliage(rise);
   drawBeams(m);
-  drawSeeds(rise);
+  theme.air(rise);
 }
 
 /*
@@ -718,22 +787,32 @@ function drawStars(a, rise) {
 
 function sunAt(m) {
   const t = clamp(m / 1300, 0, 1);
-  return [lerp(338, 285, t), lerp(H * 0.31, H * 0.74, t), t];
+  const [y0, y1, r0, r1] = theme.sun;
+  return [lerp(338, theme.moon ? 338 : 285, t), H * lerp(y0, y1, t), t, lerp(r0, r1, t)];
 }
 function drawGlow(m) {
   const [x, y, t] = sunAt(m);
+  const k = theme.moon ? 0.5 : 1;
   const glow = ctx.createRadialGradient(x, y, 6, x, y, 260);
-  glow.addColorStop(0, `rgba(255,246,208,${lerp(0.95, 0.8, t)})`);
-  glow.addColorStop(0.16, 'rgba(255,236,178,.5)');
-  glow.addColorStop(0.5, 'rgba(255,222,160,.16)');
-  glow.addColorStop(1, 'rgba(255,220,160,0)');
+  glow.addColorStop(0, `rgba(${theme.glow[0]},${lerp(0.95, 0.8, t) * k})`);
+  glow.addColorStop(0.16, `rgba(${theme.glow[1]},${0.5 * k})`);
+  glow.addColorStop(0.5, `rgba(${theme.glow[2]},${0.16 * k})`);
+  glow.addColorStop(1, `rgba(${theme.glow[2]},0)`);
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
 }
 function drawSun(m) {
-  const [x, y, t] = sunAt(m);
-  ctx.fillStyle = css(mix([255, 250, 226], [255, 224, 170], t));
-  circle(x, y, lerp(30, 42, t));
+  const [x, y, t, radius] = sunAt(m);
+  ctx.fillStyle = css(mix(rgb(theme.disk[0]), rgb(theme.disk[1]), t));
+  if (theme.moon) {                                   // Sichel aus zwei Bögen
+    const dir = PI + 0.35, d = radius * 0.55, r = radius * 0.92;
+    const cut = (d * d + radius * radius - r * r) / (2 * d);
+    const outer = Math.acos(cut / radius), inner = Math.acos((cut - d) / r);
+    ctx.beginPath();
+    ctx.arc(x, y, radius, dir + outer, dir - outer);
+    ctx.arc(x + cos(dir) * d, y + sin(dir) * d, r, dir - inner, dir + inner, true);
+    ctx.closePath();
+  } else circle(x, y, radius);
   ctx.fill();
 }
 
@@ -742,8 +821,8 @@ function drawClouds(rise, par, seed, s0, s1, sky) {
   const cell = 210;
   const shift = rise * par;
   const first = floor(-shift / cell) - 1;
-  const light = mix(sky[2], [255, 255, 255], 0.62);
-  const shade = mix(sky[1], [255, 255, 255], 0.28);
+  const light = mix(sky[2], [255, 255, 255], theme.cloud[0]);
+  const shade = mix(sky[1], [255, 255, 255], theme.cloud[1]);
   for (let i = first; i * cell + shift < H + 80; i++) {
     const y = i * cell + shift + hash(i + seed) * 120;
     // Unten nah am Hügelland bleiben die Wolken aus
@@ -775,26 +854,28 @@ function hill(base, amp, f, ph, color) {
 function drawHills(rise, sky) {
   if (rise * 0.22 > 460) return;
   const gy = H - GROUND_MARGIN;
-  const haze = (hex, t) => css(mix(rgb(hex), sky[1], t));
+  const haze = (hex, t) => css(mix(rgb(tone(hex)), sky[1], t));
   const far = gy + rise * 0.22, mid = gy + rise * 0.36, near = gy + rise * 0.55;
-  hill(far - 118, 130, 0.0105, 0.6, haze('#B4CDB4', 0.55));
-  hill(far - 60, 110, 0.0135, 2.9, haze('#A8C69F', 0.38));
-  drawGlasshouse(104, far - 133, haze('#FAF5E8', 0.1), haze('#7FA374', 0.35));
+  const hills = theme.hills || ['#B4CDB4', '#A8C69F', '#9DC092', '#8DB580'];
+  hill(far - 118, 130, 0.0105, 0.6, haze(hills[0], 0.55));
+  hill(far - 60, 110, 0.0135, 2.9, haze(hills[1], 0.38));
+  drawGlasshouse(104, far - 133, theme.house || haze('#FAF5E8', 0.1), haze('#7FA374', 0.35));
   // Baumreihe
+  const trees = theme.trees || ['#8FB386', '#A3BF8C'];
   for (let i = 0; i < 9; i++) {
     const x = i * 54 + hash(i) * 26 - 8, r = 15 + hash(i + 5) * 13, y = mid - 78 + hash(i + 9) * 16;
-    ctx.fillStyle = haze(i % 3 ? '#8FB386' : '#A3BF8C', 0.22);
+    ctx.fillStyle = haze(trees[i % 3 ? 0 : 1], 0.22);
     ellipse(x, y, r, r * 1.35);
     ctx.fill();
   }
-  hill(mid - 18, 84, 0.0125, 4.4, haze('#9DC092', 0.16));
+  hill(mid - 18, 84, 0.0125, 4.4, haze(hills[2], 0.16));
   // Blumenflecken auf dem mittleren Hügel
   for (let i = 0; i < 34; i++) {
     ctx.fillStyle = haze(PETALS[i % 5], 0.12);
     circle(hash(i + 20) * W, mid - 22 + hash(i + 70) * 44, 1.6 + hash(i) * 1.6);
     ctx.fill();
   }
-  hill(near + 22, 62, 0.0165, 1.2, haze('#8DB580', 0.05));
+  hill(near + 22, 62, 0.0165, 1.2, haze(hills[3], 0.05));
 }
 
 /** Kleines Gewächshaus auf dem fernen Hügel. */
@@ -831,7 +912,7 @@ function drawFoliage(rise) {
     ctx.scale(-side, 1);
     ctx.rotate(sin(time * 0.6 + i) * 0.03 + 0.12);
     ctx.globalAlpha = fade;
-    ctx.strokeStyle = ctx.fillStyle = i % 3 ? '#8FB386' : '#A9B98A';
+    ctx.strokeStyle = ctx.fillStyle = tone(i % 3 ? '#8FB386' : '#A9B98A');
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(38, -8, 84, 14); ctx.stroke();
     for (let k = 0; k < 7; k++) {
@@ -844,7 +925,7 @@ function drawFoliage(rise) {
 }
 
 function drawBeams(m) {
-  const a = clamp(1 - m / 900, 0, 1) * 0.15;
+  const a = clamp(1 - m / 900, 0, 1) * 0.15 * theme.beam;
   if (!a) return;
   ctx.save();
   ctx.translate(330, -40);
@@ -875,17 +956,68 @@ function dandelionSeed(x, y, r, rot, color = '#FFFFFF') {
   ctx.restore();
 }
 
-function drawSeeds(rise) {
+function drawSeeds(rise, dust = '#FFF6D2') {
   const span = H + 60;
   for (let i = 0; i < 15; i++) {
     const depth = 0.3 + hash(i + 3) * 0.45;
     const x = mod(hash(i) * W + time * (7 + depth * 13) + sin(time * 0.7 + i) * 14, W + 40) - 20;
     const y = mod(hash(i + 11) * span - time * 6 * depth + rise * depth, span) - 30;
     ctx.globalAlpha = 0.35 + depth * 0.6;
-    if (i % 3) { ctx.fillStyle = '#FFF6D2'; circle(x, y, 1 + depth * 1.6); ctx.fill(); }
+    if (i % 3) { ctx.fillStyle = dust; circle(x, y, 1 + depth * 1.6); ctx.fill(); }
     else dandelionSeed(x, y, 6 + depth * 7, 0.25 + sin(time * 0.8 + i) * 0.3);
   }
   ctx.globalAlpha = 1;
+}
+
+/** Punkte, die mit time treiben und beim Aufstieg mit eigener Tiefe vorbeiziehen; draw(x, y, Tiefe, Index). */
+function drift(n, seed, rise, vx, vy, draw) {
+  const span = H + 60;
+  for (let i = 0; i < n; i++) {
+    const depth = 0.3 + hash(i + seed) * 0.6;
+    const x = mod(hash(i + seed + 40) * (W + 40) + time * vx * depth + sin(time * 0.8 + i * 1.7) * 18, W + 40) - 20;
+    draw(x, mod(hash(i + seed + 80) * span + time * vy * depth + rise * depth, span) - 30, depth, i);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawDust(rise) {
+  drift(30, 300, rise, 9, -9, (x, y, depth, i) => {
+    ctx.globalAlpha = 0.35 + 0.4 * sin(time * 1.6 + i * 2) ** 2;
+    ctx.fillStyle = i % 2 ? '#FFE9A8' : '#FFD66E';
+    circle(x, y, 0.8 + depth * 1.9); ctx.fill();
+  });
+}
+function drawFallingPetals(rise) {
+  drift(30, 500, rise, 20, 46, (x, y, depth, i) => {
+    const turn = time * (0.8 + depth) + i;
+    ctx.globalAlpha = 0.45 + depth * 0.5;
+    ctx.fillStyle = ['#F6B7C6', '#FFD9E0', '#EE9FB4'][i % 3];
+    ellipse(x, y, 2.4 + depth * 3.4, (2.4 + depth * 3.4) * (0.3 + 0.35 * abs(sin(turn))), turn * 0.7);
+    ctx.fill();
+  });
+}
+
+/** Weicher Lichtfleck, einmal vorgezeichnet, weil Leuchten sonst viel Rechenarbeit kostet. */
+function glowSprite(color) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g2 = c.getContext('2d');
+  const g = g2.createRadialGradient(32, 32, 0, 32, 32, 32);
+  [[0, 0.95], [0.14, 0.7], [0.4, 0.22], [1, 0]].forEach(([at, a]) => g.addColorStop(at, `rgba(${color},${a})`));
+  g2.fillStyle = g;
+  g2.fillRect(0, 0, 64, 64);
+  return c;
+}
+const FIREFLY = glowSprite('238,255,150');
+const LANTERN = glowSprite('255,178,120');
+const glowAt = (sprite, x, y, rx, ry = rx) => ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+
+function drawFireflies(rise) {
+  drift(20, 700, rise, 5, -4, (x, y, depth, i) => {
+    const fx = x + sin(time * 0.9 + i * 2.1) * 12, fy = y + cos(time * 1.1 + i * 1.3) * 10;
+    ctx.globalAlpha = 0.25 + 0.75 * max(0, sin(time * (0.9 + depth) + i * 2.4));
+    glowAt(FIREFLY, fx, fy, 9 + depth * 10);
+    ctx.fillStyle = '#FBFFD6'; circle(fx, fy, 1 + depth); ctx.fill();
+  });
 }
 
 /** Wiese in Weltkoordinaten; front = Halme vor der Figur. */
@@ -893,7 +1025,7 @@ function drawMeadow(front) {
   if (cam + H < -70) return;
   if (!front) {
     const g = ctx.createLinearGradient(0, -8, 0, GROUND_MARGIN);
-    g.addColorStop(0, '#9CC18C'); g.addColorStop(1, '#7BA56F');
+    g.addColorStop(0, tone('#9CC18C')); g.addColorStop(1, tone('#7BA56F'));
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.moveTo(-5, 400);
@@ -908,7 +1040,7 @@ function drawMeadow(front) {
     const y = base + hash(s + 31) * (front ? 48 : 16);
     const len = (front ? 26 : 20) + hash(s + 9) * 22;
     const sway = sin(time * 1.3 + x * 0.022) * 5 + sin(time * 2.7 + i) * 1.4;
-    ctx.fillStyle = (front ? ['#6F9A66', '#83AC76', '#94B97F'] : ['#8DB580', '#A8C69F', '#7FA974'])[i % 3];
+    ctx.fillStyle = tone((front ? ['#6F9A66', '#83AC76', '#94B97F'] : ['#8DB580', '#A8C69F', '#7FA974'])[i % 3]);
     ctx.beginPath();
     ctx.moveTo(x - 2.6, y);
     ctx.quadraticCurveTo(x - 1, y - len * 0.6, x + sway, y - len);
@@ -921,9 +1053,9 @@ function drawMeadow(front) {
     const y = front ? 58 + hash(s + 1) * 28 : 14;
     const len = 26 + hash(s + 2) * 24;
     const sway = sin(time * 1.3 + x * 0.022) * 4;
-    ctx.strokeStyle = '#6F9A66'; ctx.lineWidth = 2;
+    ctx.strokeStyle = tone('#6F9A66'); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x, y - len / 2, x + sway, y - len); ctx.stroke();
-    blossom(x + sway, y - len, 5 + hash(s + 3) * 3.5, PETALS[i % 5], sway * 0.05, i % 5 === 3 ? '#D98A6C' : '#F6D365');
+    blossom(x + sway, y - len, 5 + hash(s + 3) * 3.5, tone(PETALS[i % 5], 0.5), sway * 0.05, tone(i % 5 === 3 ? '#D98A6C' : '#F6D365', 0.5));
   }
 }
 
@@ -1104,6 +1236,12 @@ function drawPlatform(p) {
   ctx.translate(p.x, p.y + p.dip);
   ctx.scale(grow, grow);
   ctx.globalAlpha = p.gone ? max(0, 1 - p.gone * 3) : age;
+  if (theme.lit && p.type === 'mushroom') {
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * (0.75 + 0.2 * sin(time * 1.5 + p.ph));
+    glowAt(LANTERN, 0, 14, p.w * 1.2, 66);
+    ctx.globalAlpha = a;
+  }
   DRAW[p.type](p);
   ctx.restore();
 }
@@ -1495,6 +1633,26 @@ function drawSkinPreview(target, id, i) {
   ctx = game;
 }
 
+/** Kleine Landschaft im Licht einer Tageszeit. */
+function drawThemePreview(target, id) {
+  const w = Math.round(target.clientWidth * min(window.devicePixelRatio || 1, MAX_DPR));
+  if (!w) return;
+  const saved = [ctx, theme, H, cam];
+  H = 300;
+  target.width = w;
+  target.height = Math.round((w * H) / W);
+  ctx = target.getContext('2d');
+  theme = THEMES[id];
+  cam = restCam();
+  ctx.setTransform(w / W, 0, 0, w / W, 0, 0);
+  drawBackground();
+  ctx.translate(0, -cam);
+  drawMeadow(false);
+  drawPlatform({ type: 'mushroom', x: 210, y: -70, w: 74, dip: 0, gone: 0, born: -9, ph: 1, flip: 1, r: [] });
+  drawMeadow(true);
+  [ctx, theme, H, cam] = saved;
+}
+
 /* ───────────── 11 · Render ───────────── */
 const stage = document.getElementById('stage');
 const ambient = document.getElementById('ambient');
@@ -1577,13 +1735,13 @@ function loadGarden() {
   try { raw = JSON.parse(store.get('garden')); } catch { /* beschädigt */ }
   if (!raw || typeof raw !== 'object') raw = {};
   const count = (v) => (Number.isFinite(v) && v > 0 ? floor(v) : 0);
-  const owned = (list, first, known) => [...new Set([first, ...(Array.isArray(list) ? list.filter((s) => typeof s === 'string' && (!known || Object.hasOwn(known, s))) : [])])];
+  const owned = (list, first, known) => [...new Set([first, ...(Array.isArray(list) ? list.filter((s) => typeof s === 'string' && Object.hasOwn(known, s)) : [])])];
   const g = {
     v: 1,
     dew: count(raw.dew),                              // Guthaben
     run: count(raw.run),                              // im laufenden Run gesammelt, noch nicht gutgeschrieben
     top: count(raw.top),                              // größte Höhe in m
-    skins: owned(raw.skins, 'moss', SKINS), themes: owned(raw.themes, 'dawn'),
+    skins: owned(raw.skins, 'moss', SKINS), themes: owned(raw.themes, 'dawn', THEMES),
     skin: 'moss', theme: 'dawn', quests: [],
   };
   if (g.skins.includes(raw.skin)) g.skin = raw.skin;
@@ -1617,19 +1775,33 @@ function settleRun() {
   saveGarden();
 }
 
-const canUnlock = (id) => !garden.skins.includes(id) && garden.dew >= SKINS[id].price;
+// Was sich freischalten lässt: Tabelle, Liste des Besitzes und Feld der Auswahl im Spielstand
+const SHELVES = {
+  skins: { table: SKINS, current: 'skin' },
+  themes: { table: THEMES, current: 'theme' },
+};
+const canUnlock = (shelf, id) => !garden[shelf].includes(id) && garden.dew >= SHELVES[shelf].table[id].price;
 
-/** Rüstet einen Skin aus und schaltet ihn vorher frei, wenn das Guthaben reicht. */
-function chooseSkin(id) {
-  if (state !== 'menu' && state !== 'over') return;
-  const buy = !garden.skins.includes(id);
-  if (buy) {
-    if (!canUnlock(id)) return;
-    garden.dew -= SKINS[id].price;
-    garden.skins.push(id);
-  }
-  garden.skin = id;
+/** Übernimmt die gespeicherte Tageszeit in Zeichnung und Oberfläche. */
+function applyTheme() {
+  theme = THEMES[garden.theme];
+  stage.dataset.theme = garden.theme;
+  document.body.style.background = theme.page;
+  document.querySelector('meta[name="theme-color"]').content = theme.page;
   stale = true;
+}
+
+/** Rüstet etwas aus und schaltet es vorher frei, wenn das Guthaben reicht. */
+function choose(shelf, id) {
+  if (state !== 'menu' && state !== 'over') return;
+  const buy = !garden[shelf].includes(id);
+  if (buy) {
+    if (!canUnlock(shelf, id)) return;
+    garden.dew -= SHELVES[shelf].table[id].price;
+    garden[shelf].push(id);
+  }
+  garden[SHELVES[shelf].current] = id;
+  applyTheme();
   saveGarden();
   audio.unlock();
   if (buy) audio.quest(); else audio.jump();
@@ -1846,50 +2018,55 @@ function selectTab(tab, focus) {
     $(t.getAttribute('aria-controls')).hidden = !on;
   }
   if (focus) tab.focus();
+  drawThemeCards();
 }
 /** Punkt am Knopf, sobald das Guthaben für eine Freischaltung reicht. */
 function updateBadge() {
-  const ready = Object.keys(SKINS).some(canUnlock);
+  const ready = Object.entries(SHELVES).some(([shelf, { table }]) => Object.keys(table).some((id) => canUnlock(shelf, id)));
   for (const b of document.querySelectorAll('.open-greenhouse')) {
     b.classList.toggle('ready', ready);
     b.setAttribute('aria-label', ready ? 'Gewächshaus, Freischaltung möglich' : 'Gewächshaus');
   }
 }
-const skinCards = Object.entries(SKINS).map(([id, skin]) => {
-  const li = $('skinItem').content.firstElementChild.cloneNode(true);
+const cards = Object.entries(SHELVES).flatMap(([shelf, { table }]) => Object.entries(table).map(([id, item]) => {
+  const li = $('cardItem').content.firstElementChild.cloneNode(true);
   const button = li.querySelector('button');
-  li.querySelector('b').textContent = skin.name;
-  li.querySelector('.card-note').textContent = skin.note;
+  li.querySelector('b').textContent = item.name;
+  li.querySelector('.card-note').textContent = item.note;
   // aria-disabled statt disabled, damit der Tastaturfokus nach dem Ausrüsten erhalten bleibt
   button.addEventListener('click', () => {
     if (button.getAttribute('aria-disabled') === 'true') return;
-    chooseSkin(id);
+    choose(shelf, id);
     renderGreenhouse();
   });
-  $('skinList').append(li);
-  return { id, skin, li, button, view: li.querySelector('canvas') };
-});
-function renderSkins() {
-  for (const { id, skin, li, button } of skinCards) {
-    const owned = garden.skins.includes(id), on = garden.skin === id;
-    const missing = skin.price - garden.dew;
+  $(shelf + 'List').append(li);
+  return { shelf, id, item, li, button, view: li.querySelector('canvas') };
+}));
+function renderCards() {
+  for (const { shelf, id, item, li, button } of cards) {
+    const owned = garden[shelf].includes(id), on = garden[SHELVES[shelf].current] === id;
+    const missing = item.price - garden.dew;
     const label = on ? 'Ausgerüstet' : owned ? 'Ausrüsten' : missing > 0 ? `Noch ${missing.toLocaleString('de-DE')} Tropfen` : 'Freischalten';
     li.classList.toggle('on', on);
     li.querySelector('.price').hidden = owned;
-    li.querySelector('.price span').textContent = skin.price.toLocaleString('de-DE');
+    li.querySelector('.price span').textContent = item.price.toLocaleString('de-DE');
     button.textContent = label;
     button.className = on ? 'equipped' : owned ? 'equip' : 'unlock';
     button.setAttribute('aria-disabled', on || (!owned && missing > 0));
-    button.setAttribute('aria-label', `${skin.name}: ${owned || missing > 0 ? label : `Freischalten für ${skin.price.toLocaleString('de-DE')} Tautropfen`}`);
+    button.setAttribute('aria-label', `${item.name}: ${owned || missing > 0 ? label : `Freischalten für ${item.price.toLocaleString('de-DE')} Tautropfen`}`);
   }
 }
 function animateSkins() {
-  if (greenhouse.open && !$('panelSkins').hidden) skinCards.forEach(({ view, id }, i) => drawSkinPreview(view, id, i));
+  if (greenhouse.open && !$('panelSkins').hidden) cards.filter((c) => c.shelf === 'skins').forEach(({ view, id }, i) => drawSkinPreview(view, id, i));
+}
+/** Die Landschaften sind Standbilder und werden nur beim Öffnen des Tabs gezeichnet. */
+function drawThemeCards() {
+  if (greenhouse.open && !$('panelThemes').hidden) for (const { shelf, view, id } of cards) if (shelf === 'themes') drawThemePreview(view, id);
 }
 function renderGreenhouse() {
   setText('balance', garden.dew.toLocaleString('de-DE'));
   updateBadge();
-  renderSkins();
+  renderCards();
   $('questList').replaceChildren(...garden.quests.map((q) => {
     const li = $('questItem').content.firstElementChild.cloneNode(true);
     const text = QUESTS[q.kind].text(q.goal);
@@ -1908,6 +2085,7 @@ function openGreenhouse(e) {
   openedByPointer = e.detail > 0;
   renderGreenhouse();
   greenhouse.showModal();
+  drawThemeCards();
 }
 greenhouse.addEventListener('click', (e) => { if (e.target === greenhouse) greenhouse.close(); });
 // Nach Maus oder Finger gehört die Leertaste wieder dem Spiel
@@ -1991,6 +2169,7 @@ addEventListener('storage', (e) => {                  // Spielstand aus einem an
   if (e.key !== 'naturejump.garden' || (state !== 'menu' && state !== 'over')) return;
   garden = loadGarden();
   if (garden.quests.length < QUEST_SLOTS) settleRun();
+  applyTheme();
   renderGreenhouse();
 });
 addEventListener('resize', resize);
@@ -2035,6 +2214,7 @@ resetWorld();
 resize();
 cam = restCam();
 syncMute();
+applyTheme();
 updateBadge();
 showControl(tilt.chosen ? 'tilt' : 'touch');
 // Wo keine Erlaubnis nötig ist, liefert der Sensor schon ab dem Startbildschirm Werte.

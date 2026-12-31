@@ -105,10 +105,10 @@
     </div>
     <div class="tab-body">
       <div role="tabpanel" id="panelSkins" aria-labelledby="tabSkins">
-        <ul class="cards" id="skinList"></ul>
+        <ul class="cards" id="skinsList"></ul>
       </div>
       <div role="tabpanel" id="panelThemes" aria-labelledby="tabThemes" hidden>
-        <p class="soon"><b>Bald</b>Hier wählst du die Tageszeit für deinen Garten. Sammle schon mal Tautropfen.</p>
+        <ul class="cards scenes" id="themesList"></ul>
       </div>
       <div role="tabpanel" id="panelQuests" aria-labelledby="tabQuests" hidden>
         <ul id="questList"></ul>
@@ -117,7 +117,7 @@
     </div>
   </div>
 </dialog>
-<template id="skinItem"><li>
+<template id="cardItem"><li>
   <canvas width="72" height="72" aria-hidden="true"></canvas>
   <div>
     <b></b>
