@@ -25,7 +25,7 @@ Bestäubungs-Combo: Pusteblumen, Pilze und Knospen nacheinander zu treffen erhö
 
 Knospen (ab 120 m) blühen bei der ersten Landung auf, werden breiter und geben drei Tautropfen. In Spinnennetze (ab 350 m) sinkt man kurz ein, kann dabei zielen und fliegt 2,8-mal so hoch wie normal. Die Werte stehen in `BUD` und `WEB`.
 
-Ab 2.000 m erscheint selten ein Schmetterling. Er funktioniert wie die Hummel, trägt aber dreimal so hoch (`FLIGHTS`, `BUTTERFLY_CHANCE`).
+Bei etwa 2.000 m wartet in jedem Run ein Schmetterling, weitere erscheinen danach nur selten. Der Schmetterling funktioniert wie die Hummel, trägt aber dreimal so hoch (`FLIGHTS`, `BUTTERFLY_CHANCE`).
 
 Auf 500, 1.000, 2.000, 3.000, 5.000 und 10.000 m stehen verzierte Meilensteine (Tabelle `MILESTONES`). Eine Blumengirlande hängt auf der größten bisher erreichten Höhe. Sie richtet sich nach Metern, nicht nach dem Punkte-Highscore.
 

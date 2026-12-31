@@ -282,7 +282,7 @@ let state = 'menu';       // menu | play | pause | over
 let time = 0;             // läuft immer, treibt Animationen
 let cam = 0;              // Welt-y der oberen Bildschirmkante
 let platforms = [], items = [], hazards = [], particles = [], floaters = [];
-let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0;
+let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0, greeted = false;   // greeted = sicherer Schmetterling ist gesetzt
 let combo = 0, woodHit = false;   // Blüten in Folge; ob die Combo schon einmal Holz berührt hat
 let maxClimb = 0, bonus = 0, chain = 0, chainT = 0, toastIndex = 0, overT = 0;
 let best = parseInt(store.get('best'), 10) || 0;
@@ -306,6 +306,7 @@ function resetWorld() {
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
   items = []; hazards = []; floaters = []; marks = [];
   maxClimb = bonus = combo = chain = toastIndex = puffRun = sincePower = 0;
+  greeted = false;
   sinceVine = VINE_GAP.max;                           // die erste Ranke kommt bald nach dem Freischalten
   genY = FLOWER_Y;
   lastMain = platforms[0];
@@ -427,6 +428,12 @@ function fillAhead() {
 function placeExtras(prev, p, gap, m) {
   const still = p.type === 'log' || p.type === 'puff';
 
+  if (!greeted && m >= UNLOCK.butterfly && still) {
+    // Der erste Schmetterling ist sicher und zählt nicht für die Abstände der übrigen Flüge
+    greeted = true;
+    items.push({ kind: 'butterfly', x: p.x, y: p.y - 44, ph: rand(TAU) });
+    return;
+  }
   if (p.type === 'mushroom' && rand() < 0.75) {
     // Sonnenstrahlen in der langen Flugbahn über dem Pilz
     for (let i = 0; i < 3; i++) items.push({ kind: 'sun', x: p.x, y: p.y - 190 - i * 52, ph: rand(TAU) });
