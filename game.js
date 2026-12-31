@@ -33,12 +33,15 @@ const SUN_DEW = 3;                                   // ein Sonnenstrahl zählt 
 
 // Ab welcher Höhe (m) etwas auftaucht
 const UNLOCK = { leaf: 60, puff: 160, bee: 200, mushroom: 280, bug: 400, chute: 480, vine: 600 };
+// Abstand zwischen zwei Ranken in Einheiten: ab min möglich, ab max an der nächsten passenden Stelle
+const VINE_GAP = { min: 600, max: 2000 };
 const TOASTS = [
   [UNLOCK.leaf, 'Treibende Blätter schweben umher'],
   [UNLOCK.puff, 'Pusteblumen tragen dich nur einmal'],
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
-  [UNLOCK.bug, 'Psst, hier schlafen Marienkäfer'],
-  [UNLOCK.vine, 'Vorsicht, dornige Ranken'],
+  // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
+  [UNLOCK.bug, 'Psst, hier schlafen Marienkäfer', 'bug'],
+  [UNLOCK.vine, 'Vorsicht, dornige Ranken', 'vine'],
 ];
 
 /* ───────────── 2 · Helfer ───────────── */
@@ -230,7 +233,7 @@ let state = 'menu';       // menu | play | pause | over
 let time = 0;             // läuft immer, treibt Animationen
 let cam = 0;              // Welt-y der oberen Bildschirmkante
 let platforms = [], items = [], hazards = [], particles = [], floaters = [];
-let genY = 0, lastMain = null, puffRun = 0, sincePower = 0;
+let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0;
 let maxClimb = 0, bonus = 0, chain = 0, chainT = 0, toastIndex = 0, overT = 0;
 let best = parseInt(store.get('best'), 10) || 0;
 let bestAtStart = 0;
@@ -252,6 +255,7 @@ function resetWorld() {
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
   items = []; hazards = []; floaters = [];
   maxClimb = bonus = chain = toastIndex = puffRun = sincePower = 0;
+  sinceVine = VINE_GAP.max;                           // die erste Ranke kommt bald nach dem Freischalten
   genY = FLOWER_Y;
   lastMain = platforms[0];
 }
@@ -349,6 +353,7 @@ function fillAhead() {
     puffRun = type === 'puff' ? puffRun + 1 : 0;
     lastMain = p;
     sincePower += gap;
+    sinceVine += gap;
 
     // Zusätzliche Äste sorgen unten für Entspannung und werden nach oben hin seltener.
     if (type !== 'leaf' && rand() < lerp(0.5, 0.1, d)) {
@@ -389,14 +394,25 @@ function placeExtras(prev, p, gap, m) {
   if (m >= UNLOCK.bug && p.type === 'log' && p.w > 72 && rand() < 0.2) {
     const side = p.flip;
     hazards.push({ kind: 'bug', p, dx: side * (p.w / 2 - 17), x: p.x + side * (p.w / 2 - 17), y: p.y, side, away: 0, ph: rand(TAU) });
-  } else if (m >= UNLOCK.vine && gap > 100 && rand() < 0.24) {
-    const right = p.x < W / 2;
-    const x = right ? W - 50 : 50;
-    const y = p.y + gap * 0.5;
-    const free = [p, prev].every((q) => q.type !== 'leaf' && abs(wrapDx(q.x, x)) > q.w / 2 + 50 + BODY);
-    const empty = platforms.every((q) => abs(q.y - y) > 34 || abs(wrapDx(q.x, x)) > q.w / 2 + 60);
-    if (free && empty) hazards.push({ kind: 'vine', x, y, side: right ? 1 : -1, ph: rand(TAU), hit: 0 });
+  } else if (m >= UNLOCK.vine && gap > 88 && sinceVine > VINE_GAP.min && (sinceVine > VINE_GAP.max || rand() < 0.3)) {
+    placeVine(prev, p, gap);
   }
+}
+
+/** Setzt eine Ranke an den Rand, an dem sie weder Absprung noch Landung im Weg ist. */
+function placeVine(prev, p, gap) {
+  const y = p.y + gap * 0.5;
+  // Treibende Blätter zählen mit ihrer ganzen Strecke
+  const clear = (q, x, room) => (q.amp ? abs(q.cx - x) - q.amp : abs(wrapDx(q.x, x))) > q.w / 2 + room;
+  const fits = (right) => {
+    const x = right ? W - 50 : 50;
+    return [p, prev].every((q) => clear(q, x, 50 + BODY)) && platforms.every((q) => abs(q.y - y) > 34 || clear(q, x, 60));
+  };
+  const first = p.x < W / 2;
+  const right = fits(first) ? first : !first;
+  if (right !== first && !fits(right)) return;
+  hazards.push({ kind: 'vine', x: right ? W - 50 : 50, y, side: right ? 1 : -1, away: 0, ph: rand(TAU), hit: 0 });
+  sinceVine = 0;
 }
 
 /* ───────────── 7 · Physik ───────────── */
@@ -474,7 +490,10 @@ function step(h) {
   });
   track('height', metres(), true);
 
-  if (toastIndex < TOASTS.length && metres() >= TOASTS[toastIndex][0]) showToast(TOASTS[toastIndex++][1]);
+  if (toastIndex < TOASTS.length) {
+    const [from, text, hazard] = TOASTS[toastIndex];
+    if (metres() >= from && (!hazard || hazards.some((z) => z.kind === hazard && z.y > cam))) { showToast(text); toastIndex++; }
+  }
   if (p.y - 44 > cam + H) endRun();
 }
 
@@ -1865,6 +1884,20 @@ function updateToasts(dt) {
   toastT = 3;
 }
 
+/*
+ * 120-Hz-Modus: Touchgeräte mit schnellem Display zeichnen sonst nur jedes zweite Bild, das hält sie kühler.
+ * Der Schalter erscheint, sobald ein solches Display erkannt ist.
+ */
+let fullRate = store.get('rate') === 'full', fastDisplay = false;
+function showRate() {
+  for (const b of document.querySelectorAll('.rate')) { b.hidden = !fastDisplay; b.setAttribute('aria-checked', fullRate); }
+}
+function toggleRate() {
+  fullRate = !fullRate;
+  store.set('rate', fullRate ? 'full' : 'half');
+  showRate();
+}
+
 /* Neigungssteuerung */
 const tilt = {
   chosen: store.get('control') === 'tilt',            // Auswahl der Spielerin oder des Spielers
@@ -2161,6 +2194,7 @@ $('closeGreenhouse').addEventListener('click', () => greenhouse.close());
 for (const b of document.querySelectorAll('.choice button')) {
   b.addEventListener('click', (e) => { chooseControl(b.dataset.control); if (e.detail > 0) b.blur(); });
 }
+for (const b of document.querySelectorAll('.rate')) b.addEventListener('click', (e) => { toggleRate(); if (e.detail > 0) b.blur(); });
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 // Wird die Seite mitten im Run geschlossen, bleibt das Gesammelte erhalten.
@@ -2182,14 +2216,14 @@ function advance(dt) {
   updateParticles(dt);
 }
 
-let last = 0, previewT = 0, tick = 0, interval = 16, odd = false;
+let last = 0, previewT = 0, tick = 0, ticks = 0, interval = 16, odd = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  interval += (min(now - tick, 50) - interval) * 0.05;
-  tick = now;
-  // Handys mit 120 Hz zeichnen nur jedes zweite Bild: 60 Bilder pro Sekunde halten sie kühler.
+  if (++ticks === 60) { interval = (now - tick) / ticks; tick = now; ticks = 0; }  // Schnitt über 60 Bilder
+  const fast = interval < 9.5 && touchDevice.matches;
+  if (fast && !fastDisplay) { fastDisplay = true; showRate(); }
   odd = !odd;
-  if (odd && interval < 9.5 && touchDevice.matches) return;
+  if (odd && fast && !fullRate) return;
   const dt = min((now - last) / 1000, 0.05);          // nach Rucklern nicht durch Plattformen springen
   last = now;
   if (dt <= 0) return;
