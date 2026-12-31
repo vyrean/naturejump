@@ -671,11 +671,7 @@ function drawBackground() {
   const rise = max(0, restCam() - cam);
   const m = rise / PX_PER_M;
   const sky = skyAt(m);
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  sky.forEach((c, i) => g.addColorStop(i / 2, css(c)));
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
+  drawLight(sky, m);
   drawStars(clamp((m - 900) / 700, 0, 1), rise);
   drawSun(m);
   drawClouds(rise, 0.1, 0, 0.5, 0.75, sky);
@@ -684,6 +680,28 @@ function drawBackground() {
   drawFoliage(rise);
   drawBeams(m);
   drawSeeds(rise);
+}
+
+/*
+ * Himmel und Sonnenschein sind weiche Verläufe über das ganze Bild. Sie entstehen auf einer kleinen
+ * Fläche und werden vergrößert, das spart auf hochauflösenden Displays viel Rechenarbeit.
+ */
+const lightLayer = document.createElement('canvas');
+const lightCtx = lightLayer.getContext('2d', { alpha: false });
+const LIGHT_SCALE = 0.25;
+function drawLight(sky, m) {
+  const w = Math.ceil(W * LIGHT_SCALE), h = Math.ceil(H * LIGHT_SCALE);
+  if (lightLayer.width !== w || lightLayer.height !== h) { lightLayer.width = w; lightLayer.height = h; }
+  const main = ctx;
+  ctx = lightCtx;
+  ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  sky.forEach((c, i) => g.addColorStop(i / 2, css(c)));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  drawGlow(m);
+  ctx = main;
+  ctx.drawImage(lightLayer, 0, 0, W, H);
 }
 
 function drawStars(a, rise) {
@@ -698,9 +716,12 @@ function drawStars(a, rise) {
   ctx.globalAlpha = 1;
 }
 
-function drawSun(m) {
+function sunAt(m) {
   const t = clamp(m / 1300, 0, 1);
-  const x = lerp(338, 285, t), y = lerp(H * 0.31, H * 0.74, t);
+  return [lerp(338, 285, t), lerp(H * 0.31, H * 0.74, t), t];
+}
+function drawGlow(m) {
+  const [x, y, t] = sunAt(m);
   const glow = ctx.createRadialGradient(x, y, 6, x, y, 260);
   glow.addColorStop(0, `rgba(255,246,208,${lerp(0.95, 0.8, t)})`);
   glow.addColorStop(0.16, 'rgba(255,236,178,.5)');
@@ -708,6 +729,9 @@ function drawSun(m) {
   glow.addColorStop(1, 'rgba(255,220,160,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
+}
+function drawSun(m) {
+  const [x, y, t] = sunAt(m);
   ctx.fillStyle = css(mix([255, 250, 226], [255, 224, 170], t));
   circle(x, y, lerp(30, 42, t));
   ctx.fill();
@@ -1476,6 +1500,9 @@ const stage = document.getElementById('stage');
 const ambient = document.getElementById('ambient');
 const ambientCtx = ambient.getContext('2d');
 let unit = 1, ambientT = 0;
+let stale = true;                                     // Standbild muss neu gezeichnet werden
+const MAX_DPR = 2;                                    // schärfer sieht man kaum, kostet aber viel Akku
+const touchDevice = matchMedia('(hover: none) and (pointer: coarse)');
 
 /** Bühne einpassen und die Canvas-Auflösung an devicePixelRatio koppeln. */
 function resize() {
@@ -1488,7 +1515,9 @@ function resize() {
   stage.style.height = h + 'px';
   unit = w / W;
   document.documentElement.style.setProperty('--u', unit + 'px');
-  const dpr = min(window.devicePixelRatio || 1, 3);
+  const dpr = min(window.devicePixelRatio || 1, MAX_DPR);
+  ambient.hidden = !framed;                           // sonst vollständig von der Bühne verdeckt
+  stale = true;
   const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
   if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
   const oldH = H;
@@ -1600,6 +1629,7 @@ function chooseSkin(id) {
     garden.skins.push(id);
   }
   garden.skin = id;
+  stale = true;
   saveGarden();
   audio.unlock();
   if (buy) audio.quest(); else audio.jump();
@@ -1633,6 +1663,7 @@ function setText(id, value) {
 }
 function setState(s) {
   state = s;
+  stale = true;
   stage.dataset.state = s;
   keepAwake(s === 'play');
 }
@@ -1972,20 +2003,31 @@ function advance(dt) {
   updateParticles(dt);
 }
 
-let last = 0;
+let last = 0, previewT = 0, tick = 0, interval = 16, odd = false;
 function frame(now) {
+  requestAnimationFrame(frame);
+  interval += (min(now - tick, 50) - interval) * 0.05;
+  tick = now;
+  // Handys mit 120 Hz zeichnen nur jedes zweite Bild: 60 Bilder pro Sekunde halten sie kühler.
+  odd = !odd;
+  if (odd && interval < 9.5 && touchDevice.matches) return;
   const dt = min((now - last) / 1000, 0.05);          // nach Rucklern nicht durch Plattformen springen
   last = now;
-  if (dt > 0) {
-    if (state !== 'pause') advance(dt);
-    if (state === 'play') updateToasts(dt);
-    render();
-    animateSkins();
-    updateHud();
-    ambientT -= dt;
-    if (ambientT <= 0) { ambientT = 0.2; ambientCtx.drawImage(canvas, 0, 0, ambient.width, ambient.height); }
+  if (dt <= 0) return;
+  // Pause und Gewächshaus zeigen ein Standbild
+  const still = state === 'pause' || greenhouse.open;
+  if (greenhouse.open) {
+    time += dt;
+    if ((previewT -= dt) <= 0) { previewT = 0.05; animateSkins(); }
   }
-  requestAnimationFrame(frame);
+  if (still && !stale) return;
+  stale = false;
+  if (!still) advance(dt);
+  if (state === 'play') updateToasts(dt);
+  render();
+  updateHud();
+  ambientT -= dt;
+  if (ambientT <= 0 && !ambient.hidden) { ambientT = 0.2; ambientCtx.drawImage(canvas, 0, 0, ambient.width, ambient.height); }
 }
 
 settleRun();
@@ -1997,4 +2039,4 @@ updateBadge();
 showControl(tilt.chosen ? 'tilt' : 'touch');
 // Wo keine Erlaubnis nötig ist, liefert der Sensor schon ab dem Startbildschirm Werte.
 if (tilt.chosen) addEventListener('deviceorientation', onOrientation);
-requestAnimationFrame((t) => { last = t; frame(t); });
+requestAnimationFrame((t) => { last = tick = t; frame(t); });
