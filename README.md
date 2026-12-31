@@ -22,7 +22,7 @@ Die Neigungssteuerung braucht einen Bewegungssensor und eine über HTTPS geladen
 Punkte = erreichte Höhe in Metern + Bonus (Tautropfen 5, Sonnenstrahlen 15).
 
 Tautropfen wandern nach jedem Run ins dauerhafte Guthaben, Sonnenstrahlen zählen dreifach. Drei Garten-Quests geben Extra-Tautropfen, ihr Stand steht im Gewächshaus.
-Im Gewächshaus lassen sich damit vier weitere Skins und drei Tageszeiten freischalten. Sie ändern nur Aussehen und Partikel, nicht die Physik. Namen, Preise und Farben stehen in den Tabellen `SKINS` und `THEMES`.
+Im Gewächshaus lassen sich damit acht weitere Skins und drei Tageszeiten freischalten. Sie ändern nur Aussehen und Partikel, nicht die Physik. Namen, Preise und Farben stehen in den Tabellen `SKINS` und `THEMES`.
 Guthaben und Quests liegen als `naturejump.garden` im `localStorage`, gelten also nur für diesen Browser. Quests und Belohnungen stehen in der Tabelle `QUESTS`.
 
 Sprunghöhe, Tempo und Freischalthöhen stehen als Konstanten oben in `game.js`.
