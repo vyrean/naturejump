@@ -182,6 +182,15 @@ const audio = {
       this.tone({ f: f * 2.76, gain: 0.014, decay: 0.45, at: i * 0.11 });
     });
   },
+  /** Aufsteigendes Glockenspiel für Wegmarken, mit jeder Stufe länger. */
+  mark(tier) {
+    if (!this.ready) return;
+    for (let i = 0; i < tier + 4; i++) {
+      const f = this.hz(12 + this.scale[i]);
+      this.tone({ f, gain: 0.08, decay: 1.2, at: i * 0.09 });
+      this.tone({ f: f * 2.76, gain: 0.012, decay: 0.4, at: i * 0.09 });
+    }
+  },
   puff() { if (this.ready) this.breath({ f: 2600, q: 0.7, gain: 0.07, decay: 0.45, attack: 0.05 }); },
   power() { if (this.ready) [0, 4, 7, 12].forEach((s, i) => this.tone({ f: this.hz(12 + s), gain: 0.12, decay: 0.6, at: i * 0.07 })); },
   bump() {
@@ -253,7 +262,7 @@ function resetWorld() {
   });
   cam = restCam();
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
-  items = []; hazards = []; floaters = [];
+  items = []; hazards = []; floaters = []; marks = [];
   maxClimb = bonus = chain = toastIndex = puffRun = sincePower = 0;
   sinceVine = VINE_GAP.max;                           // die erste Ranke kommt bald nach dem Freischalten
   genY = FLOWER_Y;
@@ -313,6 +322,7 @@ function makePlatform(type, x, y, w) {
 }
 
 function startRun() {
+  placeMarks();
   for (const x of [66, W - 66]) platforms.push(makePlatform('log', x, -112, 88));
   fillAhead();
 }
@@ -475,6 +485,7 @@ function step(h) {
   if (state !== 'play') return;
 
   maxClimb = max(maxClimb, FLOWER_Y - p.y);
+  passMarks();
   chainT -= h;
   if (chainT <= 0) chain = 0;
 
@@ -1768,6 +1779,228 @@ function drawThemePreview(target, id) {
   [ctx, theme, H, cam] = saved;
 }
 
+/* ───────────── 9b · Wegmarken: Meilensteine und Rekordgirlande ───────────── */
+/*
+ * Reine Verzierung hinter den Plattformen, ohne Einfluss auf die Physik. Der Ursprung liegt auf der
+ * markierten Höhe in der Bildmitte. Jede Marke wird einmal vorgezeichnet und danach nur noch als Bild
+ * kopiert, live bewegen sich bloß Lampionschein und Funkeln.
+ * lamps = [x, y] der Lampions, glints = Anzahl der Funken
+ */
+const MARK_TOP = -185, MARK_BOTTOM = 215;             // Ausdehnung des Bildes um die markierte Höhe
+const archAt = (t, top = -34, bottom = 200, span = 214) => [-cos(t * PI) * span, bottom - sin(t * PI) ** 0.7 * (bottom - top)];
+
+/** Zieht einen Strang entlang path(t), t = 0..1. */
+function strand(path, color, width, wave = 0, phase = 0) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i <= 60; i++) {
+    const [x, y] = path(i / 60), o = sin(i * 0.75 + phase) * wave;
+    if (i) ctx.lineTo(x + o * 0.5, y + o); else ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+}
+/** Verteilt n Elemente gleichmäßig entlang path; draw(x, y, Index). */
+function along(path, n, draw) {
+  for (let i = 0; i < n; i++) draw(...path((i + 0.5) / n), i);
+}
+function foliage(path, n, colors, size, seed = 0) {
+  along(path, n, (x, y, i) => at(x, y, hash(i + seed) * TAU, () => { ctx.fillStyle = colors[i % colors.length]; leafShape(size * (0.75 + hash(i + seed + 50) * 0.5), size * 0.5); ctx.fill(); }));
+}
+function blossoms(path, n, colors, r, seed = 0, spread = 8, heart) {
+  along(path, n, (x, y, i) => blossom(x + (hash(i + seed) - 0.5) * spread, y + (hash(i + seed + 9) - 0.5) * spread, r * (0.75 + hash(i + seed + 20) * 0.5), colors[i % colors.length], i, heart));
+}
+function rose(x, y, r, [dark, mid, light]) {
+  ctx.fillStyle = dark; ctx.beginPath();
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + x; ctx.moveTo(x, y); ctx.arc(x + cos(a) * r * 0.45, y + sin(a) * r * 0.45, r * 0.62, 0, TAU); }
+  ctx.fill();
+  ctx.fillStyle = mid; circle(x, y, r * 0.68); ctx.fill();
+  ctx.strokeStyle = light; ctx.lineWidth = r * 0.15; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(x, y, r * 0.48, 0.4, 3.4); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.22, 3.2, 6.6); ctx.stroke();
+}
+function sunflower(x, y, r) {
+  for (const [color, o, k] of [['#E0A03C', 0, 1], ['#F6D365', 0.22, 0.9]]) {
+    ctx.fillStyle = color;
+    for (let i = 0; i < 14; i++) at(x, y, o + (i / 14) * TAU, () => { leafShape(r * k, r * 0.3); ctx.fill(); });
+  }
+  ctx.fillStyle = '#8A5A3C'; circle(x, y, r * 0.4); ctx.fill();
+  ctx.fillStyle = '#B57B4C'; circle(x, y, r * 0.22); ctx.fill();
+}
+function lampion(x, y, color = '#F2B277') {
+  ctx.strokeStyle = '#A9785C'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.moveTo(x, y - 44); ctx.lineTo(x, y - 11); ctx.stroke();
+  ctx.fillStyle = color; ellipse(x, y, 11, 12.5); ctx.fill();
+  ctx.fillStyle = 'rgba(255,246,208,.75)'; ellipse(x, y + 1, 5.5, 9); ctx.fill();
+  ctx.fillStyle = '#A9785C';
+  ctx.beginPath(); ctx.roundRect(x - 5.5, y - 14, 11, 3.6, 1.5); ctx.roundRect(x - 5.5, y + 10.5, 11, 3.6, 1.5); ctx.fill();
+}
+/** Traube aus kleinen Blüten, die nach unten schmaler und heller wird. */
+function raceme(x, y, len, colors, seed) {
+  for (let d = 0, i = 0; d < len; d += 4.6, i++) {
+    const w = 10 * (1 - d / len) ** 0.7 + 1.5;
+    ctx.fillStyle = colors[min(colors.length - 1, floor((d / len) * colors.length))];
+    for (const k of [-1, 0, 1]) { ellipse(x + k * w * 0.62 + (hash(seed + i * 3 + k) - 0.5) * 4, y + d, 4.4, 3.6, k * 0.5); ctx.fill(); }
+  }
+}
+function plaque(text, x, y, size, fill, line, color = '#7A4F35') {
+  ctx.font = `800 ${size}px ${FONT}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + size * 1.5, h = size * 1.75;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2);
+  paint(fill, line, 2.5);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y + size * 0.06);
+  ctx.textBaseline = 'alphabetic';
+  return w;
+}
+
+const GREENS = ['#8DB580', '#A8C69F', '#7FA374'];
+const HONEY = ['#E3B04B', '#F6D365', '#F0C25A'];
+const MILESTONES = [
+  { m: 500, lamps: [], glints: 0, draw() {            // schlichter Blütenbogen
+    strand(archAt, '#7F9F5F', 4, 3);
+    foliage(archAt, 46, GREENS, 15);
+    blossoms(archAt, 20, PETALS, 8.5);
+    return ['#FAF5E8', '#A8C69F'];
+  } },
+  { m: 1000, lamps: [[-150, 62], [-88, 44], [88, 44], [150, 62]], glints: 3, draw() {   // Lampionbogen
+    strand(archAt, '#A9785C', 4, 5); strand(archAt, '#7F9F5F', 4, 5, PI);
+    foliage(archAt, 64, GREENS, 17);
+    blossoms(archAt, 28, ['#E8A598', '#FAF5E8', '#F3C6BC'], 10);
+    return ['#FFF3DC', '#D98A6C'];
+  } },
+  { m: 2000, lamps: [], glints: 6, draw() {           // Glyzinienlaube
+    strand(archAt, '#8A6450', 9, 4); strand(archAt, '#B08468', 4, 6, 2);
+    along((t) => archAt(0.12 + t * 0.76), 19, (x, y, i) => { if (abs(x) > 42) raceme(x, y + 4, 48 + hash(i + 3) * 62, ['#8F7BB8', '#A995CC', '#C7B6E2', '#E6DBF3'], i * 40); });
+    foliage(archAt, 74, ['#8DB580', '#A8C69F', '#B9CF95'], 17);
+    blossoms(archAt, 18, ['#C7B6E2', '#FAF5E8'], 9);
+    return ['#F6F0FB', '#A995CC', '#5D4B86'];
+  } },
+  { m: 3000, lamps: [[-128, 66], [128, 66]], glints: 8, draw() {    // Rosentor mit Kranz
+    strand(archAt, '#7F9F5F', 6, 7); strand(archAt, '#6C8D5B', 6, 7, PI);
+    const ring = (t) => [cos(t * TAU) * 84, sin(t * TAU) * 56];
+    foliage(archAt, 100, GREENS, 19); foliage(ring, 46, GREENS, 17, 200);
+    const reds = ['#C9705F', '#E08F80', '#F7D0C6'], pinks = ['#E3A29A', '#F3C6BC', '#FFF3EE'], cream = ['#E9D3A6', '#FAF0D2', '#D9B77C'];
+    along(archAt, 27, (x, y, i) => rose(x + (hash(i) - 0.5) * 12, y + (hash(i + 5) - 0.5) * 12, 9 + hash(i + 8) * 5, [reds, pinks, cream][i % 3]));
+    along(ring, 15, (x, y, i) => rose(x, y, 8 + (i % 3) * 2, [reds, pinks, cream][i % 3]));
+    return ['#FFF4EF', '#D98A6C'];
+  } },
+  { m: 5000, lamps: [[-164, 82], [-112, 62], [112, 62], [164, 82]], glints: 11, draw() {   // Sonnentor
+    for (let i = 0; i < 32; i++) at(0, 0, (i / 32) * TAU, () => { ctx.fillStyle = i % 2 ? 'rgba(246,211,101,.75)' : 'rgba(255,240,184,.8)'; leafShape(i % 2 ? 142 : 108, 13); ctx.fill(); });
+    const inner = (t) => archAt(t, -6, 200, 192);
+    strand(archAt, '#D9A441', 7, 6); strand(archAt, '#F6D365', 4, 6, PI); strand(inner, '#E3B04B', 2.5, 3);
+    foliage(archAt, 104, ['#C9BE6A', '#A8C69F', '#E3C766'], 19);
+    blossoms(inner, 30, ['#FFF3C4', '#FAF5E8', '#F6D365'], 7, 60, 6, '#D98A6C');
+    along(archAt, 17, (x, y, i) => sunflower(x, y, 15 + (i % 3) * 3.5));
+    along((t) => [cos(t * TAU) * 78, sin(t * TAU) * 46], 18, (x, y, i) => blossom(x, y, 9.5, HONEY[i % 3], i, '#C9704F', 8));
+    return ['#FFF6D8', '#E3A93B'];
+  } },
+  { m: 10000, lamps: [[-178, 104], [-142, 76], [-100, 98], [-62, 82], [62, 82], [100, 98], [142, 76], [178, 104]], glints: 16, draw() {   // leuchtende Baumkrone
+    for (const k of [-1, 1]) {
+      ctx.save(); ctx.scale(k, 1); ctx.strokeStyle = '#8A6450'; ctx.lineCap = 'round';
+      for (const [w, ...p] of [[24, 222, 210, 196, 60, 150, -30], [14, 180, 30, 120, -40, 10, -78], [10, 160, -10, 150, -80, 92, -128], [8, 196, 90, 140, 40, 88, 30]]) { ctx.lineWidth = w; curve(...p); ctx.stroke(); }
+      ctx.restore();
+    }
+    const crown = (o) => (t) => archAt(t, -96 + o, 120 + o * 0.5, 206 - o * 0.4);
+    for (const [o, colors, r] of [[-26, ['#B98BAF', '#C99DB6'], 38], [6, ['#D98A6C', '#E8A598'], 33], [32, ['#EDB06B', '#F0C25A'], 25]]) {
+      along(crown(o), 21, (x, y, i) => { ctx.fillStyle = colors[i % 2]; circle(x + (hash(i + o) - 0.5) * 14, y + (hash(i + o + 7) - 0.5) * 22, r * (0.8 + hash(i + 70) * 0.35)); ctx.fill(); });
+    }
+    for (const [o, n, r, s] of [[-52, 34, 8, 1], [-26, 38, 9.5, 2], [2, 36, 10, 3], [32, 34, 9, 4]]) blossoms(crown(o), n, ['#FAF5E8', '#F6D365', '#F3C6BC', '#FFE9A8', '#E8A598'], r, s * 100, 24, s % 2 ? '#D98A6C' : '#F6D365');
+    foliage(crown(46), 70, ['#F6D365', '#E3B04B', '#A8C69F'], 17, 30);
+    for (const x of [-124, -82, 82, 124]) raceme(x, 0, 62, ['#F0C25A', '#F6D365', '#FFE9A8', '#FFF6D8'], x + 300);
+    along((t) => [cos(t * TAU) * 92, sin(t * TAU) * 44], 20, (x, y, i) => (i % 2 ? rose(x, y, 11, ['#D9A441', '#F6D365', '#FFF6D8']) : blossom(x, y, 11, '#FFFAF0', i, '#F6D365', 8)));
+    at(0, -50, 0, () => {                             // Krone aus Blättern
+      for (const a of [-1.05, -0.55, 0, 0.55, 1.05]) at(0, 6, a - PI / 2, () => { leafShape(a ? 40 : 50, 13); paint('#F6D365', '#C98F35', 1.8); });
+      blossom(0, 2, 13, '#E8A598', 0, '#FFF6D8', 8);
+    });
+    return ['#FFF8DE', '#D9A441'];
+  } },
+];
+
+/** Girlande auf der größten bisher erreichten Höhe. */
+function drawRecordGarland(m) {
+  const swag = (a, b) => (t) => [lerp(a, b, t), -26 + sin(t * PI) * 26];
+  for (const [i, [a, b]] of [[-214, -2], [2, 214]].entries()) {
+    const path = swag(a, b);
+    strand(path, '#7F9F5F', 2.5);
+    along(path, 9, (x, y, j) => {                     // Wimpel zwischen den Blüten
+      ctx.fillStyle = ['#F6D365', '#E8A598', '#A8C69F'][j % 3];
+      ctx.beginPath(); ctx.moveTo(x - 8, y + 1); ctx.lineTo(x + 8, y + 1); ctx.lineTo(x, y + 17); ctx.fill();
+    });
+    foliage(path, 26, GREENS, 11, i * 60);
+    blossoms(path, 12, ['#FAF5E8', '#F6D365', '#E8A598', '#D98A6C'], 7, i * 30, 5);
+  }
+  rose(0, -26, 12, ['#D98A6C', '#E8A598', '#FAF5E8']);
+  plaque(`Rekord ${m.toLocaleString('de-DE')} m`, -108, 25, 13, '#FAF5E8', '#F6D365');
+}
+
+let marks = [];
+/** Legt die Marken für den Run fest; der Rekord bleibt dabei auf dem Stand vom Start. */
+function placeMarks() {
+  marks = MILESTONES.map((kind, tier) => ({ m: kind.m, kind, tier }));
+  if (garden.top >= 50) marks.push({ m: garden.top, kind: null, tier: -1 });
+  for (const mark of marks) { mark.y = FLOWER_Y - mark.m * PX_PER_M; mark.passed = false; mark.image = null; }
+}
+
+function markImage(mark, k) {
+  const c = document.createElement('canvas');
+  c.width = Math.round(W * k);
+  c.height = Math.round((MARK_BOTTOM - MARK_TOP) * k);
+  const main = ctx;
+  ctx = c.getContext('2d');
+  ctx.setTransform(k, 0, 0, k, (W / 2) * k, -MARK_TOP * k);
+  if (mark.kind) {
+    const [fill, line, color] = mark.kind.draw();
+    // Hauch der Himmelsfarbe: Die Blüten treten zurück, Plattformen davor bleiben gut erkennbar
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = css(skyAt(mark.m)[1], 0.08 + mark.tier * 0.016);
+    ctx.fillRect(-W / 2, MARK_TOP, W, MARK_BOTTOM - MARK_TOP);
+    ctx.globalCompositeOperation = 'source-over';
+    const size = 21 + mark.tier * 1.6;
+    const w = plaque(`${mark.m.toLocaleString('de-DE')} m`, 0, 0, size, fill, line, color);
+    for (const s of [-1, 1]) blossom((s * w) / 2, 5, 8 + mark.tier, mark.tier > 3 ? '#FFFAF0' : '#E8A598', 0.3 * s);
+    for (const [x, y] of mark.kind.lamps) lampion(x, y, mark.tier > 3 ? '#F6C765' : undefined);
+  } else drawRecordGarland(mark.m);
+  ctx = main;
+  mark.image = c;
+}
+
+function drawMarks() {
+  const k = canvas.width / W;
+  for (const mark of marks) {
+    if (mark.y + MARK_BOTTOM < cam || mark.y + MARK_TOP > cam + H) continue;
+    if (!mark.image || mark.image.width !== Math.round(W * k)) markImage(mark, k);
+    ctx.drawImage(mark.image, 0, mark.y + MARK_TOP, W, MARK_BOTTOM - MARK_TOP);
+    if (!mark.kind) continue;
+    mark.kind.lamps.forEach(([x, y], i) => {
+      ctx.globalAlpha = (theme.lit ? 0.85 : 0.5) + 0.15 * sin(time * 1.7 + i * 1.9);
+      glowAt(LANTERN, W / 2 + x, mark.y + y, 34);
+    });
+    ctx.fillStyle = '#FFF8DC';
+    for (let i = 0; i < mark.kind.glints; i++) {
+      const [x, y] = archAt(0.08 + 0.84 * hash(i + mark.m));
+      const a = sin(time * 1.6 + i * 2.3);
+      if (a <= 0) continue;
+      ctx.globalAlpha = a;
+      sparkle(W / 2 + x + (hash(i + 31) - 0.5) * 34, mark.y + y + (hash(i + 47) - 0.5) * 50, 4 + a * 5);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+/** Feiert jede Marke beim ersten Überqueren und gibt Bilder frei, die unten verschwunden sind. */
+function passMarks() {
+  for (const mark of marks) {
+    if (mark.passed || maxClimb < mark.m * PX_PER_M) continue;
+    mark.passed = true;
+    const n = mark.kind ? 8 + mark.tier * 3 : 10;
+    const colors = mark.tier > 3 ? ['#F6D365', '#FFE9A8', '#FAF5E8', '#E8A598'] : PETALS;
+    for (const s of [0, 1]) spawn('petal', s * W, mark.y + 20, n, { colors, angle: s ? PI + 0.7 : -0.7, spread: 0.6, v0: 90, v1: 330, r0: 3, r1: 6, l0: 1.2, l1: 2.4, w: 10 });
+    audio.mark(mark.tier);
+  }
+  marks = marks.filter((mark) => mark.y + MARK_TOP < cam + H + 70);
+}
+
 /* ───────────── 11 · Render ───────────── */
 const stage = document.getElementById('stage');
 const ambient = document.getElementById('ambient');
@@ -1806,6 +2039,7 @@ function render() {
   ctx.save();
   ctx.translate(0, -cam);
   drawMeadow(false);
+  drawMarks();
   for (const p of platforms) drawPlatform(p);
   for (const it of items) drawItem(it);
   for (const z of hazards) drawHazard(z);
