@@ -37,12 +37,16 @@ const UNLOCK = { leaf: 60, bud: 120, puff: 160, bee: 200, mushroom: 280, web: 35
 const BUD = { closed: 46, open: 116, time: 0.35, dew: [64, 106, 146], weight: 0.255 };
 // Spinnennetz: Sprunghöhe im Verhältnis zum normalen Sprung, Tiefe und Dauer des Einsinkens (s), Häufigkeit
 const WEB = { factor: 2.8, depth: 34, time: 0.28, weight: 0.075 };
+// Bestäubungs-Combo: Blüten erhöhen sie, Blatt, Netz, Käfer und Ranke halten sie, Holz und Wiese beenden sie
+const BLOOMS = ['puff', 'mushroom', 'bud'];
+const COMBO_FACTORS = [1, 1, 1.5, 2, 2.5, 3];        // Faktor für Bonuspunkte nach so vielen Blüten
 // Abstand zwischen zwei Ranken in Einheiten: ab min möglich, ab max an der nächsten passenden Stelle
 const VINE_GAP = { min: 600, max: 2000 };
 const TOASTS = [
   [UNLOCK.leaf, 'Treibende Blätter schweben umher'],
   [UNLOCK.bud, 'Knospen blühen auf, wenn du auf ihnen landest'],
   [UNLOCK.puff, 'Pusteblumen tragen dich nur einmal'],
+  [220, 'Von Blüte zu Blüte ohne Holz: Deine Bonuspunkte steigen'],
   [UNLOCK.mushroom, 'Pilze katapultieren dich nach oben'],
   [UNLOCK.web, 'Spinnennetze federn: einsinken, zielen, abheben'],
   // Mit Hindernis: Der Hinweis wartet, bis das erste ins Bild kommt
@@ -156,12 +160,19 @@ const audio = {
   /** Kalimba: warmer Grundton, kurzer metallischer Oberton, leises Zupfgeräusch. */
   jump() {
     if (!this.ready) return;
-    this.step = clamp(this.step + pick([-2, -1, 1, 1, 2]), 0, 8);
-    const f = this.hz(this.scale[this.step]);
-    this.tone({ f, gain: 0.26, decay: 0.7 });
-    this.tone({ f: f * 2, gain: 0.05, decay: 0.35 });
-    this.tone({ f: f * 5.4, gain: 0.035, decay: 0.09, attack: 0.002 });
-    this.breath({ f: 1900, q: 2, gain: 0.05, decay: 0.03, attack: 0.001 });
+    if (combo > 1) this.step = this.melody(combo);
+    else this.step = clamp(this.step + pick([-2, -1, 1, 1, 2]), 0, 8);
+    this.pluck(this.scale[this.step]);
+    if (combo > 3) this.pluck(this.scale[this.step - 2], 0.4);   // zweite Stimme
+  },
+  /** Tonstufe der Combo: steigt mit jeder Blüte und wiegt sich oben weiter. */
+  melody: (n) => (n < 9 ? n + 2 : 8 + (n % 3)),
+  pluck(semi, k = 1) {
+    const f = this.hz(semi);
+    this.tone({ f, gain: 0.26 * k, decay: 0.7 });
+    this.tone({ f: f * 2, gain: 0.05 * k, decay: 0.35 });
+    this.tone({ f: f * 5.4, gain: 0.035 * k, decay: 0.09, attack: 0.002 });
+    this.breath({ f: 1900, q: 2, gain: 0.05 * k, decay: 0.03, attack: 0.001 });
   },
   /** Hölzernes Ploppen. */
   mushroom() {
@@ -257,6 +268,7 @@ let time = 0;             // läuft immer, treibt Animationen
 let cam = 0;              // Welt-y der oberen Bildschirmkante
 let platforms = [], items = [], hazards = [], particles = [], floaters = [];
 let genY = 0, lastMain = null, puffRun = 0, sincePower = 0, sinceVine = 0;
+let combo = 0;            // Blüten in Folge
 let maxClimb = 0, bonus = 0, chain = 0, chainT = 0, toastIndex = 0, overT = 0;
 let best = parseInt(store.get('best'), 10) || 0;
 let bestAtStart = 0;
@@ -264,6 +276,7 @@ let bestAtStart = 0;
 const player = {};
 const input = { left: false, right: false, last: 0, pointer: null, px: 0, pending: 0 };
 
+const comboFactor = () => COMBO_FACTORS[min(combo, COMBO_FACTORS.length - 1)];
 const metres = () => floor(maxClimb / PX_PER_M);
 const points = () => metres() + bonus;
 const restCam = () => GROUND_MARGIN - H;
@@ -277,7 +290,7 @@ function resetWorld() {
   cam = restCam();
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
   items = []; hazards = []; floaters = []; marks = [];
-  maxClimb = bonus = chain = toastIndex = puffRun = sincePower = 0;
+  maxClimb = bonus = combo = chain = toastIndex = puffRun = sincePower = 0;
   sinceVine = VINE_GAP.max;                           // die erste Ranke kommt bald nach dem Freischalten
   genY = FLOWER_Y;
   lastMain = platforms[0];
@@ -545,10 +558,12 @@ function land(oldY) {
     hit.dipV = hit.type === 'mushroom' ? 260 : hit.type === 'web' ? 0 : 120;
     landingBurst(p.x, hit.y, hit.type);
     track(hit.type);
+    pollinate(hit);
     if (hit.type === 'mushroom') {
       bounce(JUMP_HEIGHT * MUSHROOM_FACTOR, 0.45);
       spawn('spore', p.x, hit.y - 2, 26, { colors: ['#FBE7C6', '#F3C6BC', '#FAF5E8'], angle: -PI / 2, spread: 1.7, v0: 40, v1: 210, r0: 2, r1: 6, l0: 0.6, l1: 1.5, g: -12, w: 26 });
       audio.mushroom();
+      if (combo > 1) audio.jump();                    // Melodie läuft über dem Ploppen weiter
     } else if (hit.type === 'web') {
       p.web = { q: hit, t: 0, depth: WEB.depth * clamp(p.vy / 700, 0.6, 1) };
       p.glide = 0;
@@ -567,10 +582,26 @@ function land(oldY) {
   } else if (oldY <= 0 && p.y >= 0 && cam + H > 0) {
     p.y = 0;                                         // Die Wiese federt, solange sie zu sehen ist.
     landingBurst(p.x, 0, 'log');
+    combo = 0;
     bounce(JUMP_HEIGHT, 0.6);
     audio.jump();
   }
 }
+
+/** Führt die Combo weiter. Jede Blüte zählt nur einmal, sonst könnte man sie auf der Stelle hochtreiben. */
+function pollinate(q) {
+  if (state !== 'play') return;
+  if (BLOOMS.includes(q.type)) {
+    if (q.pollinated) return;
+    q.pollinated = true;
+    const before = comboFactor();
+    combo++;
+    if (comboFactor() > before) floaters.push({ x: q.x, y: q.y - 52, t: -0.3, text: `Combo ${factorText()}` });
+    if (combo > 1) spawn('dot', player.x, q.y - 4, 6 + min(combo, 6) * 2, { colors: GOLD, angle: -PI / 2, spread: 1.5, v0: 40, v1: 160, r0: 1.4, r1: 3.2, l0: 0.6, l1: 1.2, w: 26 });
+  } else if (q.type === 'log' || q.type === 'flower') combo = 0;
+}
+const GOLD = ['#F6D365', '#FFE9A8', '#EFB944', '#E3A02F'];
+const factorText = () => '×' + comboFactor().toLocaleString('de-DE');
 
 /** Lässt eine Knospe aufblühen; ihre Tropfen steigen entlang der voraussichtlichen Flugbahn auf. */
 function openBud(q) {
@@ -618,6 +649,12 @@ function bounce(height, squash) {
 }
 
 function leaveTrail(h) {
+  if (combo > 1 && state === 'play') {                // Pollenspur ersetzt den Schweif des Skins
+    if ((player.trail -= h) > 0) return;
+    player.trail = 0.05 - min(combo, 5) * 0.005;
+    spawn(rand() < 0.2 ? 'star' : 'dot', player.x, player.y - 14, 1, { colors: GOLD, v0: 3, v1: 18, r0: 2, r1: 3.6 + min(combo, 5) * 0.3, l0: 0.7, l1: 1.3, g: 10, w: 11 });
+    return;
+  }
   const { trail } = SKINS[garden.skin];
   if (!trail || (player.trail -= h) > 0) return;
   player.trail = 0.07;
@@ -657,7 +694,7 @@ function collect() {
       spawn('petal', it.x, it.y, 10, { v1: 130 });
     } else {
       const sun = it.kind === 'sun';
-      const value = sun ? SUN_POINTS : DEW_POINTS;
+      const value = Math.round((sun ? SUN_POINTS : DEW_POINTS) * comboFactor());
       bonus += value;
       garden.run += sun ? SUN_DEW : 1;
       track('dew', sun ? SUN_DEW : 1);
@@ -1113,6 +1150,7 @@ function glowSprite(color) {
 }
 const FIREFLY = glowSprite('238,255,150');
 const LANTERN = glowSprite('255,178,120');
+const POLLEN = glowSprite('255,214,90');
 const glowAt = (sprite, x, y, rx, ry = rx) => ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
 
 function drawFireflies(rise) {
@@ -1776,6 +1814,11 @@ function drawPlayer() {
   const draw = (x) => {
     ctx.save();
     ctx.translate(x, p.y);
+    if (combo > 1 && state !== 'over') {              // goldener Schein, wächst mit der Combo
+      ctx.globalAlpha = 0.2 + comboFactor() * 0.13;
+      glowAt(POLLEN, 0, -19, 40 + comboFactor() * 6);
+      ctx.globalAlpha = 1;
+    }
     if (p.safe > 0 && !p.boost) ctx.globalAlpha = 0.72 + 0.28 * sin(time * 24);
     drawSprite();
     ctx.restore();
@@ -2311,6 +2354,7 @@ function setState(s) {
 function updateHud() {
   setText('score', points());
   setText('height', metres());
+  setText('combo', combo > 1 ? factorText() : '');
   setText('best', max(best, points()));
   setText('runDew', garden.run);
 }

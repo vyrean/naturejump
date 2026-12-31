@@ -87,6 +87,8 @@ body {
 .drop { width: 1em; height: 1em; margin-right: .25em; vertical-align: -.12em; }
 .pill .label, .pill .sub { font-size: max(11px, calc(var(--u) * 12.5)); color: var(--ink-soft); font-weight: 600; }
 .pill strong { font-size: calc(var(--u) * 25); font-weight: 800; }
+#combo { margin-left: 2px; padding: 0 .5em; border-radius: 99px; background: #F6D365; color: #5B3F14; font-weight: 800; }
+#combo:empty { display: none; }
 [data-state="menu"] #hud, [data-state="over"] #hud { opacity: 0; transform: translateY(-12px); }
 
 #tools {
