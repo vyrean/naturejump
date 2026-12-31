@@ -1439,10 +1439,48 @@ function onHead(p, y, draw) {
   ctx.restore();
 }
 
+/* Zeichenhilfen für die Skins */
+const paint = (fill, line, w = 1.4) => {
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (line) { ctx.strokeStyle = line; ctx.lineWidth = w; ctx.stroke(); }
+};
+const at = (x, y, rot, draw) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); draw(); ctx.restore(); };
+const curve = (...pts) => { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 4) ctx.quadraticCurveTo(...pts.slice(i, i + 4)); };
+/** Glatter, runder Körper */
+const smooth = (top = -40, w = 22.5) => {
+  ctx.beginPath();
+  ctx.moveTo(0, top);
+  ctx.bezierCurveTo(w * 0.72, top, w, -30, w, -17);
+  ctx.bezierCurveTo(w, -4, w * 0.6, 1, 0, 1);
+  ctx.bezierCurveTo(-w * 0.6, 1, -w, -4, -w, -17);
+  ctx.bezierCurveTo(-w, -30, -w * 0.72, top, 0, top);
+  ctx.closePath();
+};
+/** Blüte mit Kontur, damit sie auch klein lesbar bleibt */
+const flower = (x, y, r, petal, line, heart, n = 5, rot = 0) => at(x, y, rot, () => {
+  for (let i = 0; i < n; i++) at(0, 0, (i / n) * TAU - PI / 2, () => { ellipse(r * 0.6, 0, r * 0.48, r * (n > 6 ? 0.25 : 0.4)); paint(petal, line, 1); });
+  circle(0, 0, r * 0.32); paint(heart, line, 0.8);
+});
+const star5 = (x, y, r, rot = 0) => {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = rot - PI / 2 + (i * PI) / 5, q = i % 2 ? r * 0.48 : r; ctx.lineTo(x + cos(a) * q, y + sin(a) * q); }
+  ctx.closePath();
+};
+/** Lavendelrispe, wächst vom Ursprung nach oben */
+const spike = (len, s = 1, stem = 6) => {
+  curve(0, 3, 0, -len / 2, 0, -len); paint(null, '#7E9A6C', 2.2);
+  for (let y = stem; y <= len; y += 4.4 * s) {
+    const w = lerp(5, 3, y / len) * s;
+    for (const k of [-1, 1]) { ellipse(k * w * 0.7, -y, w * 0.85, 3 * s, k * -0.6); paint(k < 0 ? '#A98FDB' : '#8F74C6', '#6B5796', 0.9); }
+  }
+  ellipse(0, -len - 2, 2.6 * s, 3.4 * s); paint('#C3AEEB', '#6B5796', 0.9);
+};
+
 /*
  * Skins ändern nur Aussehen und Partikel, nie Körpermaße oder Physik.
  * body = Verlauf von hell nach dunkel, line = Kontur, Füße und Arme
  * back / front = Schmuck hinter bzw. vor dem Körper, burst = beim Absprung, trail = Schweif
+ * Optional: shape = eigener Körperumriss, marks = Muster auf dem Körper, face = Gesichtsfarbe
  */
 const SKINS = {
   moss: {
@@ -1468,26 +1506,36 @@ const SKINS = {
   },
   sunflower: {
     name: 'Sonnenblumen-Knirps', note: 'Verstreut warme Sonnenpollen', price: 300,
-    body: ['#EFC48C', '#D79A62', '#B87A4A'], line: '#8A5A38',
-    back(p) {
-      ctx.save();
-      ctx.translate(-p.look, -20);
-      ctx.rotate(p.leaf * 0.12 + sin(time * 1.6) * 0.02);
-      ctx.strokeStyle = '#C98A2E'; ctx.lineWidth = 1.2;
-      for (const [n, d, color] of [[13, 24.5, '#EDB53C'], [12, 21.5, '#F9D65E']]) {
-        for (let i = 0; i < n; i++) {
-          const a = PI * (0.86 + (1.28 * i) / (n - 1));   // unten offen, damit die Füße frei bleiben
-          ctx.save();
-          ctx.rotate(a);
-          ctx.translate(d - 6, 0);
-          leafShape(18, 7.5);
-          ctx.fillStyle = color; ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
-      }
-      ctx.restore();
+    body: ['#FFE9A8', '#F6CB5E', '#DFA53C'], line: '#A8732A',
+    front(p) {
+      onHead(p, -32, () => {
+        ctx.rotate(p.leaf * 0.08);
+        ellipse(0, 0, 29, 6.4); paint('#E9CB8B', '#9A6E34', 1.7);
+        ellipse(0, -1, 22, 3.6); paint(null, '#C79F5C', 1);
+        ctx.beginPath(); ctx.moveTo(-16, -1.5); ctx.bezierCurveTo(-16, -15, -11, -18, 0, -18); ctx.bezierCurveTo(11, -18, 16, -15, 16, -1.5); ctx.quadraticCurveTo(0, 3, -16, -1.5); ctx.closePath(); paint('#F3DBA0', '#9A6E34', 1.7);
+        curve(-13, -11, 0, -8, 13, -11); paint(null, '#D3AE6C', 1.1);
+        curve(-15.4, -4.5, 0, -0.5, 15.4, -4.5); paint(null, '#D98A6C', 4.4);
+        flower(12, -6, 8.4, '#F9C93A', '#A8732A', '#7A4A2A', 9, p.leaf * 0.4);
+      });
     },
     burst: (x, y) => spawn('dot', x, y, 14, { colors: ['#F6C945', '#FFE48A', '#EDA63A'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 150, r0: 1.4, r1: 3.4, g: 40, w: 18 }),
+  },
+  fern: {
+    name: 'Farnkringel', note: 'Wirbelt kleine Farnblättchen auf', price: 450,
+    body: ['#A5CC9A', '#6FA274', '#4C7D58'], line: '#365E45',
+    back(p) {
+      onHead(p, -36, () => {
+        for (const [k, h, r] of [[-1, 11, 6], [1, 11, 6], [0, 19, 7]]) at(k * 5, 2, k * 0.55 + p.leaf * 0.35 + sin(time * 2 + k) * 0.05, () => {
+          const d = k || 1;
+          for (const [c, w] of [['#365E45', 5.6], ['#9CCB7C', 3]]) {
+            ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, -h);
+            for (let a = 0; a <= 4.9; a += 0.25) { const q = r * (1 - a / 6.4); ctx.lineTo(d * (r - cos(a) * q), -h - sin(a) * q); }
+            ctx.lineJoin = 'round'; paint(null, c, w);
+          }
+        });
+      });
+    },
+    burst: (x, y) => spawn('leaf', x, y, 6, { colors: ['#9CCB7C', '#6FA274', '#C5DFA0'], angle: -PI / 2, spread: 1.5, w: 18 }),
   },
   amanita: {
     name: 'Fliegenpilz-Wicht', note: 'Pustet kleine weiße Sporen', price: 600,
@@ -1513,51 +1561,82 @@ const SKINS = {
     },
     burst: (x, y) => spawn('spore', x, y, 13, { colors: ['#FFFFFF', '#FFF9EC'], angle: -PI / 2, spread: 1.6, v0: 30, v1: 130, r0: 1.4, r1: 3.2, l0: 0.7, l1: 1.6, g: -8, w: 20 }),
   },
-  sakura: {
-    name: 'Kirschblüten-Geist', note: 'Zieht einen Blütenschweif hinter sich her', price: 1000,
-    body: ['#FFEDEE', '#F8CDD3', '#E9A9B5'], line: '#B06F80',
+  dusk: {
+    name: 'Abendsonne', note: 'Sprüht glühende Abendfunken', price: 800,
+    body: ['#A8714C', '#7E4B34', '#5C3427'], line: '#43251D', face: '#FCEBCB',
     back(p) {
-      onHead(p, -34, () => {
-        ctx.strokeStyle = '#C97F92'; ctx.lineWidth = 1.3;
-        for (const i of [-2, 2, -1, 1, 0]) {
-          ctx.save();
-          ctx.rotate(i * (0.62 - p.leaf * 0.12) + sin(time * 2.4 + i) * 0.03);
-          ctx.beginPath();                              // Blütenblatt mit Kerbe
-          ctx.moveTo(0, 3);
-          ctx.bezierCurveTo(-10, -5, -8, -18, -3, -19);
-          ctx.lineTo(0, -15.5); ctx.lineTo(3, -19);
-          ctx.bezierCurveTo(8, -18, 10, -5, 0, 3);
-          ctx.fillStyle = i % 2 ? '#F9C3CE' : '#FFDDE3'; ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
+      at(-p.look, -20, p.leaf * 0.12 + sin(time * 1.6) * 0.02, () => {
+        for (let i = 0; i < 11; i++) at(0, 0, PI * (0.84 + (1.32 * i) / 10), () => {
+          ellipse(23.5, 0, 12, 6.8); paint('#F2B23E', '#7C2F22', 1.5);
+          ellipse(20, 0, 10.5, 5); paint('#C9512F');
+        });
       });
     },
-    front(p) { onHead(p, -34, () => blossom(12, 2, 6.5, '#FFF4F5', 0.2 + p.leaf * 0.2, '#E58BA0', 5)); },
+    marks() { for (let i = 0; i < 26; i++) { const a = i * 2.4, r = 14 + (i / 26) * 9; circle(cos(a) * r, -20 + sin(a) * r * 0.92, 1.2); paint('#D39A5E'); } },
+    burst: (x, y) => spawn('dot', x, y, 14, { colors: ['#C9512F', '#F2B23E', '#FFD98A'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 150, r0: 1.4, r1: 3.4, g: 40, w: 18 }),
+  },
+  sakura: {
+    name: 'Kirschblüten-Geist', note: 'Zieht einen Blütenschweif hinter sich her', price: 1000,
+    body: ['#FFFFFF', '#FBEDEE', '#EBCBD1'], line: '#B98592',
+    front(p) {
+      onHead(p, -30, () => {
+        curve(-19, 3, 0, -13, 19, 3); paint(null, '#8E6A5A', 2.6);
+        for (const [x, y, a] of [[-14, -5, -2.4], [5, -8, -1.2], [15, -5, -0.6]]) at(x, y, a, () => { leafShape(9, 4); paint('#B4CC8E', '#7E9A62', 1); });
+        for (const [x, y, r, c] of [[-18, 2, 6.4, '#F7B4C4'], [18, 2, 6.4, '#F7B4C4'], [10, -4.4, 7.2, '#FFD9E1'], [-10, -4.4, 7.2, '#FFD9E1'], [0, -6, 8.4, '#F59DB3']]) flower(x, y, r, c, '#B8607A', '#FFF1B8', 5, p.leaf * 0.4 + x * 0.05);
+      });
+    },
     burst: (x, y) => spawn('petal', x, y, 5, { colors: ['#F9C3CE', '#FFDDE3'], angle: -PI / 2, spread: 1.4, r0: 3, r1: 4.6, w: 18 }),
     trail: (x, y) => spawn('petal', x, y, 1, { colors: ['#F9C3CE', '#FFDDE3', '#F3AABA'], v0: 4, v1: 26, r0: 2.6, r1: 4.4, l0: 0.8, l1: 1.6, g: 26, w: 12 }),
   },
+  bud: {
+    name: 'Knospenkapuze', note: 'Schüttelt kräftig rosa Blütenblätter ab', price: 1200,
+    body: ['#FFD3DB', '#F2A0B4', '#D4708C'], line: '#9A4562', shape: () => smooth(-40, 23),
+    front(p) {
+      // Blätterkapuze, das Gesicht bleibt frei
+      const x = p.look * 2;
+      for (const k of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(x, -47); ctx.bezierCurveTo(k * 17, -46, k * 29, -29, k * 24, -7); ctx.bezierCurveTo(k * 21, -17, k * 17 + x, -25, -k * 5 + x, -31); ctx.quadraticCurveTo(-k * 5 + x, -41, x, -47); ctx.closePath();
+        ctx.lineJoin = 'round'; paint(k < 0 ? '#F48FAA' : '#F9B0C2', '#9A4562', 1.6);
+      }
+      onHead(p, -45, () => {
+        curve(0, 0, 0, -6, 4 + p.leaf * 8, -11); paint(null, '#5F7A44', 3.6);
+        ctx.beginPath(); ctx.moveTo(-11, 7); ctx.quadraticCurveTo(-8, -4, 0, -4); ctx.quadraticCurveTo(8, -4, 11, 7); ctx.quadraticCurveTo(5, 1, 0, 7); ctx.quadraticCurveTo(-5, 1, -11, 7); ctx.closePath(); paint('#A6C681', '#5F7A44', 1.4);
+      });
+    },
+    burst: (x, y) => spawn('petal', x, y, 9, { colors: ['#F48FAA', '#F9B0C2', '#D4708C'], angle: -PI / 2, spread: 1.6, r0: 3, r1: 5, w: 20 }),
+  },
   lavender: {
     name: 'Lavendel-Träumer', note: 'Hinterlässt funkelnden Sternenstaub', price: 1500,
-    body: ['#E9DFF7', '#C0ACE0', '#9C86C6'], line: '#6B5796',
+    body: ['#FBF7FF', '#E2D6F5', '#BFAAE0'], line: '#7A66A6',
     back(p) {
-      onHead(p, -34, () => {
-        for (const [i, len] of [[-1, 17], [1, 17], [0, 24]]) {
-          ctx.save();
-          ctx.rotate(i * (0.8 - p.leaf * 0.2) + sin(time * 2 + i * 2) * 0.05);
-          ctx.strokeStyle = '#7E9A6C'; ctx.lineWidth = 2.2;
-          ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, -len); ctx.stroke();
-          ctx.strokeStyle = '#6B5796'; ctx.lineWidth = 0.9;
-          for (let y = 7; y <= len; y += 4.4) {
-            const w = lerp(4.6, 3, y / len);
-            for (const k of [-1, 1]) { ctx.fillStyle = k < 0 ? '#A98FDB' : '#8F74C6'; ellipse(k * w * 0.7, -y, w * 0.85, 3, k * -0.6); ctx.fill(); ctx.stroke(); }
-          }
-          ctx.fillStyle = '#C3AEEB'; ellipse(0, -len - 2, 2.6, 3.4); ctx.fill(); ctx.stroke();
-          ctx.restore();
-        }
+      const f = 0.92 + sin(time * 4) * 0.08;
+      for (const k of [-1, 1]) at(0, -20, 0, () => {
+        ctx.scale(k * f, 1);
+        ctx.beginPath(); ctx.moveTo(12, 6); ctx.bezierCurveTo(24, 2, 36, 8, 32, 15); ctx.bezierCurveTo(29, 21, 18, 18, 12, 10); ctx.closePath(); paint('#C5A8EE', '#6B5796', 1.5);
+        ctx.beginPath(); ctx.moveTo(12, 4); ctx.bezierCurveTo(16, -20, 34, -26, 39, -17); ctx.bezierCurveTo(43, -6, 32, 6, 12, 7); ctx.closePath(); paint('#9A7FD6', '#5E4A9C', 1.5);
+        ellipse(30, -12, 5.4, 4.2, -0.7); paint('#E9DCFF'); circle(30, -12, 1.9); paint('#F6D365'); ellipse(26, 11.5, 3.4, 2.4, 0.4); paint('#F1E6FF');
       });
+      onHead(p, -37, () => { for (const k of [-1, 1]) at(k * 4, 2, k * 0.42 + p.leaf * 0.5 + sin(time * 2 + k) * 0.05, () => spike(18, 0.8, 10)); });
     },
     burst: (x, y) => spawn('star', x, y, 9, { colors: ['#FFF3B8', '#FFFFFF', '#CDB6F5'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 150, r0: 2, r1: 3.8, g: 20, w: 18 }),
     trail: (x, y) => spawn('star', x, y, 1, { colors: ['#FFF3B8', '#FFFFFF', '#B79BEA'], v0: 4, v1: 24, r0: 1.6, r1: 3.2, l0: 0.7, l1: 1.4, g: 12, w: 14 }),
+  },
+  nightcap: {
+    name: 'Schlafmütze', note: 'Lässt kleine Traumsterne aufsteigen', price: 1800,
+    body: ['#F3ECFB', '#D5C5EC', '#B09AD4'], line: '#75609F',
+    front(p) {
+      onHead(p, -28, () => {
+        ctx.rotate(p.leaf * 0.05);
+        const s = p.leaf * 10;
+        const hat = () => { ctx.beginPath(); ctx.moveTo(-21, 0); ctx.bezierCurveTo(-21, -20, -6, -28, 6, -25); ctx.bezierCurveTo(20, -23, 29 + s, -14, 29 + s, 1); ctx.bezierCurveTo(24 + s, -7, 20, -9, 18, -9); ctx.quadraticCurveTo(21, -5, 21, 0); ctx.quadraticCurveTo(0, -7, -21, 0); ctx.closePath(); };
+        const g = ctx.createLinearGradient(-14, -24, 20, 2); g.addColorStop(0, '#8E76CC'); g.addColorStop(1, '#5E4A9C');
+        ctx.lineJoin = 'round'; hat(); paint(g, '#45357A', 1.7);
+        for (const [x, y, r] of [[-9, -13, 4], [4, -18, 3.2], [9, -9.5, 2.8], [20, -14, 2.4]]) { star5(x, y, r, x); paint('#FFE9A0'); }
+        curve(-20, 1, 0, -6, 20, 1); paint(null, '#75609F', 7.4); curve(-20, 1, 0, -6, 20, 1); paint(null, '#F8F2FF', 4.8);
+        circle(29 + s, 3, 4.8); paint('#F8F2FF', '#75609F', 1.4);
+      });
+    },
+    burst: (x, y) => spawn('star', x, y, 7, { colors: ['#FFE9A0', '#F8F2FF', '#8E76CC'], angle: -PI / 2, spread: 1.2, v0: 20, v1: 80, r0: 2.4, r1: 4.4, l0: 1, l1: 1.9, g: -14, w: 22 }),
   },
 };
 
@@ -1574,6 +1653,19 @@ function drawPlayer() {
   // Zweites Bild am gegenüberliegenden Rand, damit das Wrapping nahtlos wirkt
   if (p.x < 48) draw(p.x + W);
   if (p.x > W - 48) draw(p.x - W);
+}
+
+/** Flauschiger Körper, der Standardumriss */
+function fluffyShape() {
+  ctx.beginPath();
+  const n = 15;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU + PI / 2, b = a - TAU / n / 2;
+    const px = cos(a) * 20, py = -19 + sin(a) * 18.5;
+    if (!i) ctx.moveTo(px, py);
+    else ctx.quadraticCurveTo(cos(b) * 23.6, -19 + sin(b) * 21.6, px, py);
+  }
+  ctx.closePath();
 }
 
 /** Waldgeist im gewählten Skin, Ursprung zwischen den Füßen. */
@@ -1595,24 +1687,16 @@ function drawSprite(p = player, skin = SKINS[garden.skin]) {
   const tuck = clamp(p.vy / 700, -1, 1) * 2;
   for (const k of [-1, 1]) { ellipse(k * 8 + p.look * 1.5, -2 - tuck * 0.5, 5.4, 3.4, k * tuck * 0.12); ctx.fill(); }
 
-  // Flauschiger Körper
-  ctx.beginPath();
-  const n = 15;
-  for (let i = 0; i <= n; i++) {
-    const a = (i / n) * TAU + PI / 2, b = a - TAU / n / 2;
-    const px = cos(a) * 20, py = -19 + sin(a) * 18.5;
-    if (!i) ctx.moveTo(px, py);
-    else ctx.quadraticCurveTo(cos(b) * 23.6, -19 + sin(b) * 21.6, px, py);
-  }
-  ctx.closePath();
+  (skin.shape || fluffyShape)();
   const g = ctx.createRadialGradient(-6, -29, 3, 0, -18, 25);
   skin.body.forEach((c, i) => g.addColorStop([0, 0.6, 1][i], c));
   ctx.fillStyle = g; ctx.fill();
+  if (skin.marks) { ctx.save(); ctx.clip(); skin.marks(p); ctx.restore(); (skin.shape || fluffyShape)(); }
   ctx.strokeStyle = skin.line; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
 
   // Gesicht wandert in Blickrichtung
   const fx = p.look * 5;
-  ctx.fillStyle = '#FAF5E8'; ellipse(fx * 0.8, -14.5, 13.5, 11); ctx.fill();
+  ctx.fillStyle = skin.face || '#FAF5E8'; ellipse(fx * 0.8, -14.5, 13.5, 11); ctx.fill();
   ctx.fillStyle = 'rgba(232,150,135,.75)';
   ellipse(fx - 11, -13, 3.4, 2.4); ctx.fill(); ellipse(fx + 11, -13, 3.4, 2.4); ctx.fill();
 
@@ -1656,9 +1740,9 @@ function drawSkinPreview(target, id, i) {
   if (target.width !== size) target.width = target.height = size;
   const game = ctx;
   ctx = target.getContext('2d');
-  ctx.setTransform(size / 72, 0, 0, size / 72, 0, 0);
-  ctx.clearRect(0, 0, 72, 72);
-  ctx.translate(36, 65);
+  ctx.setTransform(size / 80, 0, 0, size / 80, 0, 0);
+  ctx.clearRect(0, 0, 80, 80);
+  ctx.translate(40, 72);
   const t = time * 2.2 + i;
   drawSprite({ look: sin(t * 0.3), lean: 0, vy: 0, sq: 1 + sin(t) * 0.03, leaf: sin(t) * 0.15, stun: 0, glide: 0, boost: null, blink: mod(t, 7) < 0.3 ? 1 : 0 }, SKINS[id]);
   ctx = game;
