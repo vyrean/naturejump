@@ -2,7 +2,8 @@
 /*
  * Nature Jump – gemütlicher Vertical-Platformer
  * Aufbau: 1 Konstanten · 2 Helfer · 3 Audio · 4 Zustand · 5 Partikel · 6 Levelgenerator
- *         7 Physik · 8 Hintergrund · 9 Objekte · 10 Figur · 11 Render · 12 UI/Eingabe · 13 Loop
+ *         7 Physik · 8 Hintergrund · 9 Objekte · 10 Figur · 11 Render · 12 Garten (Spielstand, Quests)
+ *         13 UI/Eingabe · 14 Loop
  *
  * Koordinaten: Die Welt ist immer 420 Einheiten breit, y zeigt nach unten, der Boden liegt bei y = 0.
  */
@@ -28,6 +29,7 @@ const MAX_STEP = 1 / 120;
 const BODY = 19;                                     // halbe Breite der Figur
 const DEW_POINTS = 5;
 const SUN_POINTS = 15;
+const SUN_DEW = 3;                                   // ein Sonnenstrahl zählt wie drei Tautropfen
 
 // Ab welcher Höhe (m) etwas auftaucht
 const UNLOCK = { leaf: 60, puff: 160, bee: 200, mushroom: 280, bug: 400, chute: 480, vine: 600 };
@@ -166,6 +168,15 @@ const audio = {
       const f = this.hz(base + s);
       this.tone({ f, gain: 0.075, decay: 0.9, at: i * 0.07 });
       this.tone({ f: f * 2.76, gain: 0.014, decay: 0.35, at: i * 0.07 });
+    });
+  },
+  /** Kleines Glockenspiel für erfüllte Quests. */
+  quest() {
+    if (!this.ready) return;
+    [12, 16, 19, 24, 28].forEach((s, i) => {
+      const f = this.hz(s + 12);
+      this.tone({ f, gain: 0.085, decay: 1.3, at: i * 0.11 });
+      this.tone({ f: f * 2.76, gain: 0.014, decay: 0.45, at: i * 0.11 });
     });
   },
   puff() { if (this.ready) this.breath({ f: 2600, q: 0.7, gain: 0.07, decay: 0.45, attack: 0.05 }); },
@@ -456,7 +467,11 @@ function step(h) {
   const floorY = cam + H + 70;
   platforms = platforms.filter((q) => q.y < floorY && q.gone < 0.6);
   items = items.filter((i) => !i.taken && i.y < floorY);
-  hazards = hazards.filter((z) => z.y < floorY && z.away < 2.5);
+  hazards = hazards.filter((z) => {
+    if (z.kind === 'bug' && !z.away && !z.touched && z.y >= floorY) track('bug');   // ausgewichen
+    return z.y < floorY && z.away < 2.5;
+  });
+  track('height', metres(), true);
 
   if (toastIndex < TOASTS.length && metres() >= TOASTS[toastIndex][0]) showToast(TOASTS[toastIndex++][1]);
   if (p.y - 44 > cam + H) endRun();
@@ -473,6 +488,7 @@ function land(oldY) {
     p.y = hit.y;
     hit.dipV = hit.type === 'mushroom' ? 260 : 120;
     landingBurst(p.x, hit.y, hit.type);
+    track(hit.type);
     if (hit.type === 'mushroom') {
       bounce(JUMP_HEIGHT * MUSHROOM_FACTOR, 0.45);
       spawn('spore', p.x, hit.y - 2, 26, { colors: ['#FBE7C6', '#F3C6BC', '#FAF5E8'], angle: -PI / 2, spread: 1.7, v0: 40, v1: 210, r0: 2, r1: 6, l0: 0.6, l1: 1.5, g: -12, w: 26 });
@@ -529,12 +545,15 @@ function collect() {
       p.boost = { kind: it.kind, t: 0, dur: it.kind === 'bee' ? 2.1 : 2.8, trail: 0 };
       p.glide = 0; p.stun = 0;
       audio.power();
+      track(it.kind);
       if (it.kind === 'bee') audio.startHum();
       spawn('petal', it.x, it.y, 10, { v1: 130 });
     } else {
       const sun = it.kind === 'sun';
       const value = sun ? SUN_POINTS : DEW_POINTS;
       bonus += value;
+      garden.run += sun ? SUN_DEW : 1;
+      track('dew', sun ? SUN_DEW : 1);
       audio.chime(chain++, sun);
       chainT = 1.2;
       floaters.push({ x: it.x, y: it.y - 10, t: 0, text: '+' + value });
@@ -570,7 +589,7 @@ function hitHazards(oldY) {
       bounce(JUMP_HEIGHT * 1.12, 0.6);
       audio.jump();
       landingBurst(p.x, top, 'leaf');
-      if (bug) z.away = 0.001; else z.hit = 1;
+      if (bug) { z.away = 0.001; track('bug'); } else z.hit = 1;
     } else {
       p.vy = max(p.vy, 90);
       p.vx = (dx < 0 ? -1 : 1) * 210;
@@ -578,6 +597,7 @@ function hitHazards(oldY) {
       p.safe = 1.3;
       p.sq = 0.75;
       z.hit = 1;
+      z.touched = true;
       input.pending = 0;
       audio.bump();
       spawn('petal', p.x, p.y - 20, 9, { v1: 140 });
@@ -1343,7 +1363,101 @@ function render() {
   ctx.restore();
 }
 
-/* ───────────── 12 · UI und Eingabe ───────────── */
+/* ───────────── 12 · Garten: Spielstand und Quests ───────────── */
+const between = (a, b, t, unit = 1) => Math.round(lerp(a, b, clamp(t, 0, 1)) / unit) * unit;
+
+/*
+ * from   = ab welchem Höhenrekord (m) die Quest vergeben wird, damit sie auch schaffbar ist
+ * single = zählt nur innerhalb eines Runs, sonst über mehrere Runs hinweg
+ * goal   = Zielwert zum Können t (0..1) und Höhenrekord, reward = kleinste und größte Belohnung
+ */
+const QUESTS = {
+  dew: { from: 0, single: true, range: [15, 60], reward: [15, 40], goal: (t) => between(15, 60, t + rand(-0.12, 0.12), 5), text: (n) => `Sammle ${n} Tautropfen in einem Run` },
+  height: { from: 0, single: true, range: [200, 2000], reward: [15, 50], goal: (t, top) => between(200, 2000, (top * rand(0.7, 1.15) - 200) / 1800, 50), text: (n) => `Erreiche ${n.toLocaleString('de-DE')} m Höhe` },
+  leaf: { from: 0, range: [5, 20], reward: [15, 30], goal: (t) => between(5, 20, t + rand(-0.15, 0.15)), text: (n) => `Lande ${n}-mal auf treibenden Blättern` },
+  mushroom: { from: 400, range: [3, 15], reward: [15, 35], goal: (t) => between(3, 15, t + rand(-0.2, 0.1)), text: (n) => `Springe ${n}-mal von Pilzen ab` },
+  bee: { from: 450, range: [1, 3], reward: [20, 40], goal: (t) => between(1, 3, t + rand(-0.4, 0.2)), text: (n) => (n === 1 ? 'Fliege einmal mit der Hummel' : `Fliege ${n}-mal mit der Hummel`) },
+  bug: { from: 500, range: [3, 10], reward: [20, 40], goal: (t) => between(3, 10, t + rand(-0.3, 0.1)), text: (n) => `Weiche ${n} Marienkäfern aus oder springe auf sie` },
+  chute: { from: 800, range: [1, 3], reward: [30, 50], goal: (t) => between(1, 3, t + rand(-0.6, 0.1)), text: (n) => (n === 1 ? 'Nutze einen Löwenzahn-Fallschirm' : `Nutze ${n} Löwenzahn-Fallschirme`) },
+};
+const QUEST_SLOTS = 3;
+
+/** Neue Aufgabe, passend zum Können und verschieden von den Arten in taken. */
+function makeQuest(taken, top, avoid) {
+  const open = Object.keys(QUESTS).filter((k) => top >= QUESTS[k].from && !taken.includes(k));
+  const fresh = open.filter((k) => k !== avoid);
+  const kind = pick(fresh.length ? fresh : open);
+  const { goal, range: [a, b], reward } = QUESTS[kind];
+  const n = goal(top / 1500, top);
+  return { kind, goal: n, have: 0, reward: between(...reward, (n - a) / (b - a), 5) };
+}
+
+/** Liest den Spielstand und ersetzt alles Unlesbare durch Startwerte. */
+function loadGarden() {
+  let raw = null;
+  try { raw = JSON.parse(store.get('garden')); } catch { /* beschädigt */ }
+  if (!raw || typeof raw !== 'object') raw = {};
+  const count = (v) => (Number.isFinite(v) && v > 0 ? floor(v) : 0);
+  const owned = (list, first) => [...new Set([first, ...(Array.isArray(list) ? list.filter((s) => typeof s === 'string') : [])])];
+  const g = {
+    v: 1,
+    dew: count(raw.dew),                              // Guthaben
+    run: count(raw.run),                              // im laufenden Run gesammelt, noch nicht gutgeschrieben
+    top: count(raw.top),                              // größte Höhe in m
+    skins: owned(raw.skins, 'moss'), themes: owned(raw.themes, 'dawn'),
+    skin: 'moss', theme: 'dawn', quests: [],
+  };
+  if (g.skins.includes(raw.skin)) g.skin = raw.skin;
+  if (g.themes.includes(raw.theme)) g.theme = raw.theme;
+  for (const q of Array.isArray(raw.quests) ? raw.quests : []) {
+    if (!q || !Object.hasOwn(QUESTS, q.kind) || !count(q.goal) || g.quests.some((o) => o.kind === q.kind)) continue;
+    const goal = count(q.goal);
+    if (g.quests.length < QUEST_SLOTS) g.quests.push({ kind: q.kind, goal, have: min(count(q.have), goal), reward: count(q.reward) });
+  }
+  return g;
+}
+
+let garden = loadGarden();
+let questDew = 0;                                     // Quest-Belohnungen des laufenden Runs
+
+function saveGarden() {
+  if (state === 'play' || state === 'pause') garden.top = max(garden.top, metres());
+  store.set('garden', JSON.stringify(garden));
+}
+
+/** Schreibt den Run gut und tauscht erfüllte Quests aus. Läuft auch beim Laden, falls ein Run abgebrochen wurde. */
+function settleRun() {
+  garden.dew += garden.run;
+  garden.run = 0;
+  for (let i = 0; i < QUEST_SLOTS; i++) {
+    const q = garden.quests[i];
+    if (q && q.have < q.goal) continue;
+    const others = garden.quests.filter((o) => o && o !== q).map((o) => o.kind);
+    garden.quests[i] = makeQuest(others, garden.top, q?.kind);
+  }
+  saveGarden();
+}
+
+function beginQuests() {
+  questDew = 0;
+  for (const q of garden.quests) if (QUESTS[q.kind].single) q.have = 0;
+}
+
+/** Meldet ein Ereignis an die passende Quest; absolute setzt den Stand, statt ihn zu erhöhen. */
+function track(kind, n = 1, absolute = false) {
+  if (state !== 'play') return;
+  const q = garden.quests.find((o) => o.kind === kind);
+  if (!q || q.have >= q.goal) return;
+  q.have = min(q.goal, absolute ? max(q.have, n) : q.have + n);
+  if (q.have < q.goal) return;
+  garden.run += q.reward;
+  questDew += q.reward;
+  audio.quest();
+  showToast(QUESTS[kind].text(q.goal), q.reward);
+  saveGarden();
+}
+
+/* ───────────── 13 · UI und Eingabe ───────────── */
 const $ = (id) => document.getElementById(id);
 const shown = {};
 function setText(id, value) {
@@ -1358,14 +1472,26 @@ function updateHud() {
   setText('score', points());
   setText('height', metres());
   setText('best', max(best, points()));
+  setText('runDew', garden.run);
 }
 
-let toastTimer = 0;
-function showToast(text) {
-  $('toast').textContent = text;
+/* Hinweise erscheinen nacheinander und nur, solange gespielt wird. */
+let toasts = [], toastT = 0;
+function showToast(text, reward = 0) { toasts.push({ text, reward }); }
+function clearToasts() {
+  toasts = [];
+  toastT = 0;
+  $('toast').classList.remove('show');
+}
+function updateToasts(dt) {
+  toastT -= dt;
+  if (toastT < 0.4) $('toast').classList.remove('show');  // Zeit zum Ausblenden
+  if (toastT > 0 || !toasts.length) return;
+  const { text, reward } = toasts.shift();
+  setText('toastTitle', reward ? `Quest geschafft! +${reward} Tautropfen` : '');
+  setText('toastText', text);
   $('toast').classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2600);
+  toastT = 3;
 }
 
 /* Neigungssteuerung */
@@ -1457,14 +1583,15 @@ async function keepAwake(on) {
 async function play() {
   if (state !== 'menu' && state !== 'over') return;
   if (state === 'over' && overT < 0.35) return;       // kein versehentlicher Sofortstart
-  if (tilt.busy) return;
+  if (tilt.busy || $('greenhouse').open) return;
   audio.unlock();
   // Nach dem Neuladen braucht iOS die Freigabe erneut, dieses Tippen genügt dafür.
   if (tilt.chosen && !tilt.live && !(await chooseControl('tilt')) && state === 'menu') return;
   if (state === 'over') { particles = []; resetWorld(); }
   bestAtStart = best;
   releaseInput();
-  $('toast').classList.remove('show');
+  clearToasts();
+  beginQuests();
   setState('play');
   startRun();
 }
@@ -1474,6 +1601,9 @@ function endRun() {
   const record = total > bestAtStart;
   best = max(best, total);
   if (record) store.set('best', best);
+  const earned = garden.run;
+  garden.top = max(garden.top, metres());
+  settleRun();
   Object.assign(player, { boost: null, glide: 0, stun: 0, safe: 0 });
   audio.stopHum();
   audio.gameOver();
@@ -1481,6 +1611,8 @@ function endRun() {
   setText('finalHeight', metres());
   setText('finalBonus', bonus);
   setText('finalScore', total);
+  setText('finalDew', earned);
+  setText('finalQuests', questDew ? `, davon ${questDew} aus Quests` : '');
   $('badge').textContent = record ? 'Neuer Highscore!' : `Highscore: ${best} Punkte`;
   $('badge').classList.toggle('new', record);
   releaseInput();
@@ -1492,12 +1624,59 @@ function pause() {
   releaseInput();
   audio.stopHum();
   setState('pause');
+  saveGarden();
 }
 function resume() {
   if (state !== 'pause') return;
   audio.unlock();
   setState('play');
   if (player.boost && player.boost.kind === 'bee') audio.startHum();
+}
+
+/* Gewächshaus */
+const greenhouse = $('greenhouse');
+const tabs = [...greenhouse.querySelectorAll('[role="tab"]')];
+let openedByPointer = false;
+
+function selectTab(tab, focus) {
+  for (const t of tabs) {
+    const on = t === tab;
+    t.setAttribute('aria-selected', on);
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !on;
+  }
+  if (focus) tab.focus();
+}
+function renderGreenhouse() {
+  setText('balance', garden.dew.toLocaleString('de-DE'));
+  $('questList').replaceChildren(...garden.quests.map((q) => {
+    const li = $('questItem').content.firstElementChild.cloneNode(true);
+    const text = QUESTS[q.kind].text(q.goal);
+    li.querySelector('.quest-text').textContent = text;
+    li.querySelector('.quest-reward span').textContent = `+${q.reward}`;
+    li.querySelector('.quest-count').textContent = `${q.have.toLocaleString('de-DE')} / ${q.goal.toLocaleString('de-DE')}`;
+    const bar = li.querySelector('progress');
+    bar.max = q.goal;
+    bar.value = q.have;
+    bar.setAttribute('aria-label', text);
+    return li;
+  }));
+}
+function openGreenhouse(e) {
+  if (greenhouse.open || (state !== 'menu' && state !== 'over')) return;
+  openedByPointer = e.detail > 0;
+  renderGreenhouse();
+  greenhouse.showModal();
+}
+greenhouse.addEventListener('click', (e) => { if (e.target === greenhouse) greenhouse.close(); });
+// Nach Maus oder Finger gehört die Leertaste wieder dem Spiel
+greenhouse.addEventListener('close', () => { if (openedByPointer) document.activeElement?.blur(); });
+for (const t of tabs) {
+  t.addEventListener('click', () => selectTab(t));
+  t.addEventListener('keydown', (e) => {
+    const dir = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (dir) { e.preventDefault(); selectTab(tabs[mod(tabs.indexOf(t) + dir, tabs.length)], true); }
+  });
 }
 
 function toggleMute() {
@@ -1518,7 +1697,7 @@ function releaseInput() {
 
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
 addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || greenhouse.open) return;
   const dir = KEYS[e.code];
   if (dir) {
     e.preventDefault();
@@ -1527,7 +1706,7 @@ addEventListener('keydown', (e) => {
   }
   if (e.repeat) return;
   if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') {
-    if (e.target.closest?.('.icon')) return;          // fokussierte Symbolknöpfe normal bedienen
+    if (e.target.closest?.('button:not(.primary)')) return;  // andere fokussierte Knöpfe normal bedienen
     e.preventDefault();
     if (state === 'pause') resume(); else play();
   } else if (e.code === 'KeyM') toggleMute();
@@ -1558,14 +1737,24 @@ for (const [id, action] of [['playBtn', play], ['againBtn', play], ['resumeBtn',
     if (e.detail > 0) e.currentTarget.blur();         // nach Mausklick gehört die Leertaste wieder dem Spiel
   });
 }
+for (const b of document.querySelectorAll('.open-greenhouse')) b.addEventListener('click', openGreenhouse);
+$('closeGreenhouse').addEventListener('click', () => greenhouse.close());
 for (const b of document.querySelectorAll('.choice button')) {
   b.addEventListener('click', (e) => { chooseControl(b.dataset.control); if (e.detail > 0) b.blur(); });
 }
 addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+// Wird die Seite mitten im Run geschlossen, bleibt das Gesammelte erhalten.
+addEventListener('pagehide', () => { if (state === 'play' || state === 'pause') saveGarden(); });
+addEventListener('storage', (e) => {                  // Spielstand aus einem anderen Tab übernehmen
+  if (e.key !== 'naturejump.garden' || (state !== 'menu' && state !== 'over')) return;
+  garden = loadGarden();
+  if (garden.quests.length < QUEST_SLOTS) settleRun();
+  if (greenhouse.open) renderGreenhouse();
+});
 addEventListener('resize', resize);
 
-/* ───────────── 13 · Loop ───────────── */
+/* ───────────── 14 · Loop ───────────── */
 /** Rückt die Simulation um dt Sekunden vor, aufgeteilt in gleich große Teilschritte. */
 function advance(dt) {
   const n = max(1, Math.ceil(dt / MAX_STEP - 1e-6));
@@ -1579,6 +1768,7 @@ function frame(now) {
   last = now;
   if (dt > 0) {
     if (state !== 'pause') advance(dt);
+    if (state === 'play') updateToasts(dt);
     render();
     updateHud();
     ambientT -= dt;
@@ -1587,6 +1777,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+settleRun();
 resetWorld();
 resize();
 cam = restCam();

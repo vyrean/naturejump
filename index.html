@@ -12,6 +12,10 @@
 <body>
 <canvas id="ambient" width="24" height="40" aria-hidden="true"></canvas>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="drop" viewBox="0 0 16 16"><path d="M8 1C9.500 4 13 6.800 13 10a5 5 0 0 1-10 0C3 6.800 6.500 4 8 1z" fill="#7DBCCB" stroke="#4C8A9B"/><path d="M5.600 10.200a2.500 2.500 0 0 0 1.700 2.200" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="1.200"/></symbol>
+</svg>
+
 <main id="stage" data-state="menu">
   <canvas id="game" role="img" aria-label="Spielfeld: ein kleiner Moosgeist hüpft durch einen botanischen Garten nach oben"></canvas>
 
@@ -21,18 +25,25 @@
       <strong id="score">0</strong>
       <span class="sub"><span id="height">0</span> m hoch</span>
     </div>
+    <div class="glass pill dew">
+      <span class="label">Tautropfen</span>
+      <strong><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><span id="runDew">0</span></strong>
+    </div>
     <div class="glass pill right">
       <span class="label">Highscore</span>
       <strong id="best">0</strong>
     </div>
   </div>
 
-  <p id="toast" class="glass" role="status"></p>
+  <p id="toast" class="glass" role="status"><b id="toastTitle"></b><span id="toastText"></span></p>
 
   <section class="screen" id="menuScreen" aria-label="Startbildschirm">
     <h1>Nature <span>Jump</span></h1>
     <div class="glass panel">
-      <button class="primary" id="playBtn">Play</button>
+      <div class="actions">
+        <button class="primary" id="playBtn">Play</button>
+        <button class="secondary open-greenhouse">Gewächshaus</button>
+      </div>
       <p class="hint keys"><kbd>←</kbd> <kbd>→</kbd> oder <kbd>A</kbd> <kbd>D</kbd> oder Maus ziehen</p>
       <div class="choice" role="group" aria-label="Steuerung">
         <button data-control="touch" aria-pressed="true">Touch</button>
@@ -60,8 +71,10 @@
       <p class="total"><strong id="finalHeight">0</strong> m</p>
       <p class="caption">Gesamthöhe</p>
       <p class="sum"><span id="finalBonus">0</span> Bonus, zusammen <b><span id="finalScore">0</span> Punkte</b></p>
+      <p class="sum"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><b>+<span id="finalDew">0</span> Tautropfen</b><span id="finalQuests"></span></p>
       <p class="badge" id="badge"></p>
       <button class="primary" id="againBtn">Play Again</button>
+      <button class="secondary open-greenhouse">Gewächshaus</button>
       <p class="hint keys"><kbd>Leertaste</kbd> oder <kbd>Enter</kbd></p>
     </div>
   </section>
@@ -75,6 +88,41 @@
     </button>
   </div>
 </main>
+
+<dialog id="greenhouse" class="glass" aria-labelledby="greenhouseTitle">
+  <div class="sheet">
+    <header>
+      <h2 id="greenhouseTitle">Gewächshaus</h2>
+      <button class="icon" id="closeGreenhouse" aria-label="Schließen">
+        <svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </header>
+    <p class="balance"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><strong id="balance">0</strong> Tautropfen</p>
+    <div class="tabs" role="tablist" aria-label="Bereiche">
+      <button role="tab" id="tabSkins" aria-controls="panelSkins" aria-selected="false" tabindex="-1">Skins</button>
+      <button role="tab" id="tabThemes" aria-controls="panelThemes" aria-selected="false" tabindex="-1">Tageszeiten</button>
+      <button role="tab" id="tabQuests" aria-controls="panelQuests" aria-selected="true">Quests</button>
+    </div>
+    <div class="tab-body">
+      <div role="tabpanel" id="panelSkins" aria-labelledby="tabSkins" hidden>
+        <p class="soon"><b>Bald</b>Hier ziehen neue Waldgeister ein. Sammle schon mal Tautropfen.</p>
+      </div>
+      <div role="tabpanel" id="panelThemes" aria-labelledby="tabThemes" hidden>
+        <p class="soon"><b>Bald</b>Hier wählst du die Tageszeit für deinen Garten. Sammle schon mal Tautropfen.</p>
+      </div>
+      <div role="tabpanel" id="panelQuests" aria-labelledby="tabQuests">
+        <ul id="questList"></ul>
+        <p class="note">Geschaffte Quests werden nach dem Run durch neue ersetzt.</p>
+      </div>
+    </div>
+  </div>
+</dialog>
+<template id="questItem"><li>
+  <span class="quest-text"></span>
+  <span class="quest-reward"><svg class="drop" viewBox="0 0 16 16" aria-hidden="true"><use href="#drop"/></svg><span></span></span>
+  <progress></progress>
+  <span class="quest-count"></span>
+</li></template>
 
 <script src="game.js"></script>
 </body>
