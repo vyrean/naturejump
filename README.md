@@ -21,6 +21,8 @@ Die Neigungssteuerung braucht einen Bewegungssensor und eine über HTTPS geladen
 
 Punkte = erreichte Höhe in Metern + Bonus (Tautropfen 5, Sonnenstrahlen 15).
 
+Auf 500, 1.000, 2.000, 3.000, 5.000 und 10.000 m stehen verzierte Meilensteine (Tabelle `MILESTONES`). Eine Blumengirlande hängt auf der größten bisher erreichten Höhe. Sie richtet sich nach Metern, nicht nach dem Punkte-Highscore.
+
 Tautropfen wandern nach jedem Run ins dauerhafte Guthaben, Sonnenstrahlen zählen dreifach. Drei Garten-Quests geben Extra-Tautropfen, ihr Stand steht im Gewächshaus.
 Im Gewächshaus lassen sich damit acht weitere Skins und drei Tageszeiten freischalten. Sie ändern nur Aussehen und Partikel, nicht die Physik. Namen, Preise und Farben stehen in den Tabellen `SKINS` und `THEMES`.
 Guthaben und Quests liegen als `naturejump.garden` im `localStorage`, gelten also nur für diesen Browser. Quests und Belohnungen stehen in der Tabelle `QUESTS`.
