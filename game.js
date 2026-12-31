@@ -246,7 +246,7 @@ function resetWorld() {
   Object.assign(player, {
     x: W / 2, y: FLOWER_Y - 60, vx: 0, vy: 0, face: 1, look: 0,
     sq: 1, sqv: 0, lean: 0, leaf: 0, leafV: 0,
-    blink: 0, nextBlink: 2, stun: 0, safe: 0, boost: null, glide: 0,
+    blink: 0, nextBlink: 2, stun: 0, safe: 0, boost: null, glide: 0, trail: 0,
   });
   cam = restCam();
   platforms = [makePlatform('flower', W / 2, FLOWER_Y, 96)];
@@ -451,6 +451,7 @@ function step(h) {
   else { p.y += p.vy * h + 0.5 * GRAVITY * h * h; p.vy += GRAVITY * h; }
 
   if (p.vy > 0 && !p.boost) land(oldY);
+  leaveTrail(h);
   if (state !== 'play') return;
 
   collect();
@@ -517,6 +518,14 @@ function bounce(height, squash) {
   player.sqv = 0;
   player.stun = 0;
   player.glide = 0;
+  SKINS[garden.skin].burst?.(player.x, player.y);
+}
+
+function leaveTrail(h) {
+  const { trail } = SKINS[garden.skin];
+  if (!trail || (player.trail -= h) > 0) return;
+  player.trail = 0.07;
+  trail(player.x, player.y - 16);
 }
 
 function stepBoost(h) {
@@ -635,7 +644,7 @@ function animatePlayer(h) {
 
 /* ───────────── 8 · Hintergrund ───────────── */
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d', { alpha: false });
+let ctx = canvas.getContext('2d', { alpha: false });  // zeigt für Vorschaubilder kurz auf eine andere Fläche
 
 // [Höhe in m, oben, Mitte, unten]: Morgennebel → Pfirsich → Lavendel
 const SKY = [
@@ -662,11 +671,7 @@ function drawBackground() {
   const rise = max(0, restCam() - cam);
   const m = rise / PX_PER_M;
   const sky = skyAt(m);
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  sky.forEach((c, i) => g.addColorStop(i / 2, css(c)));
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
+  drawLight(sky, m);
   drawStars(clamp((m - 900) / 700, 0, 1), rise);
   drawSun(m);
   drawClouds(rise, 0.1, 0, 0.5, 0.75, sky);
@@ -675,6 +680,28 @@ function drawBackground() {
   drawFoliage(rise);
   drawBeams(m);
   drawSeeds(rise);
+}
+
+/*
+ * Himmel und Sonnenschein sind weiche Verläufe über das ganze Bild. Sie entstehen auf einer kleinen
+ * Fläche und werden vergrößert, das spart auf hochauflösenden Displays viel Rechenarbeit.
+ */
+const lightLayer = document.createElement('canvas');
+const lightCtx = lightLayer.getContext('2d', { alpha: false });
+const LIGHT_SCALE = 0.25;
+function drawLight(sky, m) {
+  const w = Math.ceil(W * LIGHT_SCALE), h = Math.ceil(H * LIGHT_SCALE);
+  if (lightLayer.width !== w || lightLayer.height !== h) { lightLayer.width = w; lightLayer.height = h; }
+  const main = ctx;
+  ctx = lightCtx;
+  ctx.setTransform(w / W, 0, 0, h / H, 0, 0);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  sky.forEach((c, i) => g.addColorStop(i / 2, css(c)));
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  drawGlow(m);
+  ctx = main;
+  ctx.drawImage(lightLayer, 0, 0, W, H);
 }
 
 function drawStars(a, rise) {
@@ -689,9 +716,12 @@ function drawStars(a, rise) {
   ctx.globalAlpha = 1;
 }
 
-function drawSun(m) {
+function sunAt(m) {
   const t = clamp(m / 1300, 0, 1);
-  const x = lerp(338, 285, t), y = lerp(H * 0.31, H * 0.74, t);
+  return [lerp(338, 285, t), lerp(H * 0.31, H * 0.74, t), t];
+}
+function drawGlow(m) {
+  const [x, y, t] = sunAt(m);
   const glow = ctx.createRadialGradient(x, y, 6, x, y, 260);
   glow.addColorStop(0, `rgba(255,246,208,${lerp(0.95, 0.8, t)})`);
   glow.addColorStop(0.16, 'rgba(255,236,178,.5)');
@@ -699,6 +729,9 @@ function drawSun(m) {
   glow.addColorStop(1, 'rgba(255,220,160,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, W, H);
+}
+function drawSun(m) {
+  const [x, y, t] = sunAt(m);
   ctx.fillStyle = css(mix([255, 250, 226], [255, 224, 170], t));
   circle(x, y, lerp(30, 42, t));
   ctx.fill();
@@ -1199,6 +1232,7 @@ function drawParticles() {
     ctx.fillStyle = p.c;
     if (p.kind === 'seed') dandelionSeed(p.x, p.y, p.r, p.rot * 0.2, p.c);
     else if (p.kind === 'spore') { ctx.globalAlpha *= 0.6; circle(p.x, p.y, p.r * (1.6 - (p.life / p.max) * 0.6)); ctx.fill(); }
+    else if (p.kind === 'star') { ctx.globalAlpha *= 0.55 + 0.45 * sin(time * 9 + p.ph); sparkle(p.x, p.y, p.r * 1.7); }
     else if (p.kind === 'petal') { ellipse(p.x, p.y, p.r, p.r * (0.35 + 0.3 * abs(sin(p.rot))), p.rot); ctx.fill(); }
     else if (p.kind === 'leaf') { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); leafShape(p.r * 2.4, p.r * 1.1); ctx.fill(); ctx.restore(); }
     else { circle(p.x, p.y, p.r); ctx.fill(); }
@@ -1218,6 +1252,146 @@ function drawParticles() {
 /* ───────────── 10 · Figur ───────────── */
 const FONT = 'ui-rounded, "SF Pro Rounded", Nunito, Quicksand, "Segoe UI", system-ui, sans-serif';
 
+function sparkle(x, y, r) {
+  const c = r * 0.16;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r);
+  ctx.quadraticCurveTo(x + c, y - c, x + r, y); ctx.quadraticCurveTo(x + c, y + c, x, y + r);
+  ctx.quadraticCurveTo(x - c, y + c, x - r, y); ctx.quadraticCurveTo(x - c, y - c, x, y - r);
+  ctx.fill();
+}
+
+/** Richtet den Kopfschmuck am Scheitel aus, er schwingt der Bewegung nach. */
+function onHead(p, y, draw) {
+  ctx.save();
+  ctx.translate(-p.look * 1.5, y);
+  ctx.rotate(-p.lean * 1.6);
+  draw();
+  ctx.restore();
+}
+
+/*
+ * Skins ändern nur Aussehen und Partikel, nie Körpermaße oder Physik.
+ * body = Verlauf von hell nach dunkel, line = Kontur, Füße und Arme
+ * back / front = Schmuck hinter bzw. vor dem Körper, burst = beim Absprung, trail = Schweif
+ */
+const SKINS = {
+  moss: {
+    name: 'Moos-Keimling', note: 'Frischer Spross mit Blättern', price: 0,
+    body: ['#C5DFB4', '#98C08A', '#7BA772'], line: '#5F8258',
+    back(p) {
+      onHead(p, -36, () => {
+        ctx.strokeStyle = '#5F8258'; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, -6); ctx.stroke();
+        ctx.translate(0, -5);
+        for (const k of [-1, 1]) {
+          ctx.save();
+          ctx.scale(k, 1);
+          ctx.rotate(-0.42 + p.leaf * 0.75 + sin(time * 3 + k) * 0.05);
+          ctx.fillStyle = k < 0 ? '#C9D98B' : '#F6D365';
+          leafShape(18, 9.5); ctx.fill();
+          ctx.strokeStyle = '#6C8D5B'; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(3, 0); ctx.lineTo(12, 0); ctx.stroke();
+          ctx.restore();
+        }
+      });
+    },
+  },
+  sunflower: {
+    name: 'Sonnenblumen-Knirps', note: 'Verstreut warme Sonnenpollen', price: 300,
+    body: ['#EFC48C', '#D79A62', '#B87A4A'], line: '#8A5A38',
+    back(p) {
+      ctx.save();
+      ctx.translate(-p.look, -20);
+      ctx.rotate(p.leaf * 0.12 + sin(time * 1.6) * 0.02);
+      ctx.strokeStyle = '#C98A2E'; ctx.lineWidth = 1.2;
+      for (const [n, d, color] of [[13, 24.5, '#EDB53C'], [12, 21.5, '#F9D65E']]) {
+        for (let i = 0; i < n; i++) {
+          const a = PI * (0.86 + (1.28 * i) / (n - 1));   // unten offen, damit die Füße frei bleiben
+          ctx.save();
+          ctx.rotate(a);
+          ctx.translate(d - 6, 0);
+          leafShape(18, 7.5);
+          ctx.fillStyle = color; ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
+    },
+    burst: (x, y) => spawn('dot', x, y, 14, { colors: ['#F6C945', '#FFE48A', '#EDA63A'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 150, r0: 1.4, r1: 3.4, g: 40, w: 18 }),
+  },
+  amanita: {
+    name: 'Fliegenpilz-Wicht', note: 'Pustet kleine weiße Sporen', price: 600,
+    body: ['#FFFBEF', '#F1E4CB', '#D9C4A2'], line: '#9A7B62',
+    front(p) {
+      onHead(p, -26, () => {
+        ctx.rotate(p.leaf * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(-26, 0);
+        ctx.bezierCurveTo(-26, -19, -13, -29, 0, -29);
+        ctx.bezierCurveTo(13, -29, 26, -19, 26, 0);
+        ctx.quadraticCurveTo(26, 3, 21, 2.4);
+        ctx.quadraticCurveTo(0, -4, -21, 2.4);
+        ctx.quadraticCurveTo(-26, 3, -26, 0);
+        ctx.closePath();
+        const g = ctx.createRadialGradient(-8, -20, 2, 0, -8, 30);
+        g.addColorStop(0, '#EE7A62'); g.addColorStop(0.6, '#D4503F'); g.addColorStop(1, '#B23A33');
+        ctx.fillStyle = g; ctx.fill();
+        ctx.strokeStyle = '#8E2F2B'; ctx.lineWidth = 1.7; ctx.stroke();
+        ctx.fillStyle = '#FFF9EC';
+        for (const [x, y, rx, ry, rot] of [[-2, -20, 5, 3.8, 0], [-15, -10.5, 3.6, 4, 0.5], [12, -13, 4.2, 3.7, -0.4], [1, -8, 3.2, 2.5, 0], [20.5, -4.5, 2, 2.8, -0.3], [-22, -2.8, 1.6, 2, 0.3]]) { ellipse(x, y, rx, ry, rot); ctx.fill(); }
+      });
+    },
+    burst: (x, y) => spawn('spore', x, y, 13, { colors: ['#FFFFFF', '#FFF9EC'], angle: -PI / 2, spread: 1.6, v0: 30, v1: 130, r0: 1.4, r1: 3.2, l0: 0.7, l1: 1.6, g: -8, w: 20 }),
+  },
+  sakura: {
+    name: 'Kirschblüten-Geist', note: 'Zieht einen Blütenschweif hinter sich her', price: 1000,
+    body: ['#FFEDEE', '#F8CDD3', '#E9A9B5'], line: '#B06F80',
+    back(p) {
+      onHead(p, -34, () => {
+        ctx.strokeStyle = '#C97F92'; ctx.lineWidth = 1.3;
+        for (const i of [-2, 2, -1, 1, 0]) {
+          ctx.save();
+          ctx.rotate(i * (0.62 - p.leaf * 0.12) + sin(time * 2.4 + i) * 0.03);
+          ctx.beginPath();                              // Blütenblatt mit Kerbe
+          ctx.moveTo(0, 3);
+          ctx.bezierCurveTo(-10, -5, -8, -18, -3, -19);
+          ctx.lineTo(0, -15.5); ctx.lineTo(3, -19);
+          ctx.bezierCurveTo(8, -18, 10, -5, 0, 3);
+          ctx.fillStyle = i % 2 ? '#F9C3CE' : '#FFDDE3'; ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+      });
+    },
+    front(p) { onHead(p, -34, () => blossom(12, 2, 6.5, '#FFF4F5', 0.2 + p.leaf * 0.2, '#E58BA0', 5)); },
+    burst: (x, y) => spawn('petal', x, y, 5, { colors: ['#F9C3CE', '#FFDDE3'], angle: -PI / 2, spread: 1.4, r0: 3, r1: 4.6, w: 18 }),
+    trail: (x, y) => spawn('petal', x, y, 1, { colors: ['#F9C3CE', '#FFDDE3', '#F3AABA'], v0: 4, v1: 26, r0: 2.6, r1: 4.4, l0: 0.8, l1: 1.6, g: 26, w: 12 }),
+  },
+  lavender: {
+    name: 'Lavendel-Träumer', note: 'Hinterlässt funkelnden Sternenstaub', price: 1500,
+    body: ['#E9DFF7', '#C0ACE0', '#9C86C6'], line: '#6B5796',
+    back(p) {
+      onHead(p, -34, () => {
+        for (const [i, len] of [[-1, 17], [1, 17], [0, 24]]) {
+          ctx.save();
+          ctx.rotate(i * (0.8 - p.leaf * 0.2) + sin(time * 2 + i * 2) * 0.05);
+          ctx.strokeStyle = '#7E9A6C'; ctx.lineWidth = 2.2;
+          ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, -len); ctx.stroke();
+          ctx.strokeStyle = '#6B5796'; ctx.lineWidth = 0.9;
+          for (let y = 7; y <= len; y += 4.4) {
+            const w = lerp(4.6, 3, y / len);
+            for (const k of [-1, 1]) { ctx.fillStyle = k < 0 ? '#A98FDB' : '#8F74C6'; ellipse(k * w * 0.7, -y, w * 0.85, 3, k * -0.6); ctx.fill(); ctx.stroke(); }
+          }
+          ctx.fillStyle = '#C3AEEB'; ellipse(0, -len - 2, 2.6, 3.4); ctx.fill(); ctx.stroke();
+          ctx.restore();
+        }
+      });
+    },
+    burst: (x, y) => spawn('star', x, y, 9, { colors: ['#FFF3B8', '#FFFFFF', '#CDB6F5'], angle: -PI / 2, spread: 1.5, v0: 40, v1: 150, r0: 2, r1: 3.8, g: 20, w: 18 }),
+    trail: (x, y) => spawn('star', x, y, 1, { colors: ['#FFF3B8', '#FFFFFF', '#B79BEA'], v0: 4, v1: 24, r0: 1.6, r1: 3.2, l0: 0.7, l1: 1.4, g: 12, w: 14 }),
+  },
+};
+
 function drawPlayer() {
   const p = player;
   const draw = (x) => {
@@ -1233,10 +1407,10 @@ function drawPlayer() {
   if (p.x > W - 48) draw(p.x - W);
 }
 
-/** Moosgeist, Ursprung zwischen den Füßen. */
-function drawSprite() {
-  const p = player;
-  const chute = (p.boost && p.boost.kind === 'chute') || p.glide > 0 || state === 'over';
+/** Waldgeist im gewählten Skin, Ursprung zwischen den Füßen. */
+function drawSprite(p = player, skin = SKINS[garden.skin]) {
+  const over = p === player && state === 'over';
+  const chute = (p.boost && p.boost.kind === 'chute') || p.glide > 0 || over;
   const bee = p.boost && p.boost.kind === 'bee';
   ctx.rotate(p.lean);
   if (chute) drawChute(0, -72, 1.15);
@@ -1245,29 +1419,12 @@ function drawSprite() {
   ctx.scale(sx, sy);
   ctx.lineCap = 'round';
 
+  skin.back?.(p);
+
   // Füße
-  ctx.fillStyle = '#5F8258';
+  ctx.fillStyle = skin.line;
   const tuck = clamp(p.vy / 700, -1, 1) * 2;
   for (const k of [-1, 1]) { ellipse(k * 8 + p.look * 1.5, -2 - tuck * 0.5, 5.4, 3.4, k * tuck * 0.12); ctx.fill(); }
-
-  // Blätter am Kopf, schwingen der Bewegung nach
-  ctx.save();
-  ctx.translate(-p.look * 1.5, -36);
-  ctx.rotate(-p.lean * 1.6);
-  ctx.strokeStyle = '#5F8258'; ctx.lineWidth = 2.6;
-  ctx.beginPath(); ctx.moveTo(0, 3); ctx.lineTo(0, -6); ctx.stroke();
-  ctx.translate(0, -5);
-  for (const k of [-1, 1]) {
-    ctx.save();
-    ctx.scale(k, 1);
-    ctx.rotate(-0.42 + p.leaf * 0.75 + sin(time * 3 + k) * 0.05);
-    ctx.fillStyle = k < 0 ? '#C9D98B' : '#F6D365';
-    leafShape(18, 9.5); ctx.fill();
-    ctx.strokeStyle = '#6C8D5B'; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(3, 0); ctx.lineTo(12, 0); ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
 
   // Flauschiger Körper
   ctx.beginPath();
@@ -1280,9 +1437,9 @@ function drawSprite() {
   }
   ctx.closePath();
   const g = ctx.createRadialGradient(-6, -29, 3, 0, -18, 25);
-  g.addColorStop(0, '#C5DFB4'); g.addColorStop(0.6, '#98C08A'); g.addColorStop(1, '#7BA772');
+  skin.body.forEach((c, i) => g.addColorStop([0, 0.6, 1][i], c));
   ctx.fillStyle = g; ctx.fill();
-  ctx.strokeStyle = '#5F8258'; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
+  ctx.strokeStyle = skin.line; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke();
 
   // Gesicht wandert in Blickrichtung
   const fx = p.look * 5;
@@ -1292,7 +1449,7 @@ function drawSprite() {
 
   ctx.strokeStyle = ctx.fillStyle = '#39463A';
   ctx.lineWidth = 1.9;
-  const happy = p.boost || state === 'over';
+  const happy = p.boost || over;
   for (const k of [-1, 1]) {
     const ex = fx + k * 6.6, ey = -19;
     if (p.stun > 0) {
@@ -1312,8 +1469,10 @@ function drawSprite() {
   else if (p.vy < -330 || happy) { ctx.fillStyle = '#8E4B40'; ctx.beginPath(); ctx.arc(fx, -12.5, 3.6, 0, PI); ctx.fill(); }
   else { ctx.beginPath(); ctx.arc(fx, -13.5, 3, 0.25, PI - 0.25); ctx.stroke(); }
 
+  skin.front?.(p);
+
   if (bee || chute) {                                 // Ärmchen
-    ctx.strokeStyle = '#5F8258'; ctx.lineWidth = 4;
+    ctx.strokeStyle = skin.line; ctx.lineWidth = 4;
     ctx.beginPath();
     if (chute) { ctx.moveTo(-15, -27); ctx.quadraticCurveTo(-12, -40, -2, -45); ctx.moveTo(15, -27); ctx.quadraticCurveTo(12, -40, 2, -45); }
     else { ctx.moveTo(-14, -9); ctx.lineTo(-18, -3); ctx.moveTo(14, -9); ctx.lineTo(18, -3); }
@@ -1321,11 +1480,29 @@ function drawSprite() {
   }
 }
 
+/** Vorschaubild eines Skins auf einer eigenen kleinen Fläche. */
+function drawSkinPreview(target, id, i) {
+  const size = Math.round(target.clientWidth * min(window.devicePixelRatio || 1, 3));
+  if (!size) return;
+  if (target.width !== size) target.width = target.height = size;
+  const game = ctx;
+  ctx = target.getContext('2d');
+  ctx.setTransform(size / 72, 0, 0, size / 72, 0, 0);
+  ctx.clearRect(0, 0, 72, 72);
+  ctx.translate(36, 65);
+  const t = time * 2.2 + i;
+  drawSprite({ look: sin(t * 0.3), lean: 0, vy: 0, sq: 1 + sin(t) * 0.03, leaf: sin(t) * 0.15, stun: 0, glide: 0, boost: null, blink: mod(t, 7) < 0.3 ? 1 : 0 }, SKINS[id]);
+  ctx = game;
+}
+
 /* ───────────── 11 · Render ───────────── */
 const stage = document.getElementById('stage');
 const ambient = document.getElementById('ambient');
 const ambientCtx = ambient.getContext('2d');
 let unit = 1, ambientT = 0;
+let stale = true;                                     // Standbild muss neu gezeichnet werden
+const MAX_DPR = 2;                                    // schärfer sieht man kaum, kostet aber viel Akku
+const touchDevice = matchMedia('(hover: none) and (pointer: coarse)');
 
 /** Bühne einpassen und die Canvas-Auflösung an devicePixelRatio koppeln. */
 function resize() {
@@ -1338,7 +1515,9 @@ function resize() {
   stage.style.height = h + 'px';
   unit = w / W;
   document.documentElement.style.setProperty('--u', unit + 'px');
-  const dpr = min(window.devicePixelRatio || 1, 3);
+  const dpr = min(window.devicePixelRatio || 1, MAX_DPR);
+  ambient.hidden = !framed;                           // sonst vollständig von der Bühne verdeckt
+  stale = true;
   const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
   if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
   const oldH = H;
@@ -1398,13 +1577,13 @@ function loadGarden() {
   try { raw = JSON.parse(store.get('garden')); } catch { /* beschädigt */ }
   if (!raw || typeof raw !== 'object') raw = {};
   const count = (v) => (Number.isFinite(v) && v > 0 ? floor(v) : 0);
-  const owned = (list, first) => [...new Set([first, ...(Array.isArray(list) ? list.filter((s) => typeof s === 'string') : [])])];
+  const owned = (list, first, known) => [...new Set([first, ...(Array.isArray(list) ? list.filter((s) => typeof s === 'string' && (!known || Object.hasOwn(known, s))) : [])])];
   const g = {
     v: 1,
     dew: count(raw.dew),                              // Guthaben
     run: count(raw.run),                              // im laufenden Run gesammelt, noch nicht gutgeschrieben
     top: count(raw.top),                              // größte Höhe in m
-    skins: owned(raw.skins, 'moss'), themes: owned(raw.themes, 'dawn'),
+    skins: owned(raw.skins, 'moss', SKINS), themes: owned(raw.themes, 'dawn'),
     skin: 'moss', theme: 'dawn', quests: [],
   };
   if (g.skins.includes(raw.skin)) g.skin = raw.skin;
@@ -1438,6 +1617,25 @@ function settleRun() {
   saveGarden();
 }
 
+const canUnlock = (id) => !garden.skins.includes(id) && garden.dew >= SKINS[id].price;
+
+/** Rüstet einen Skin aus und schaltet ihn vorher frei, wenn das Guthaben reicht. */
+function chooseSkin(id) {
+  if (state !== 'menu' && state !== 'over') return;
+  const buy = !garden.skins.includes(id);
+  if (buy) {
+    if (!canUnlock(id)) return;
+    garden.dew -= SKINS[id].price;
+    garden.skins.push(id);
+  }
+  garden.skin = id;
+  stale = true;
+  saveGarden();
+  audio.unlock();
+  if (buy) audio.quest(); else audio.jump();
+  spawn('petal', player.x, player.y - 18, 12, { v1: 130 });
+}
+
 function beginQuests() {
   questDew = 0;
   for (const q of garden.quests) if (QUESTS[q.kind].single) q.have = 0;
@@ -1465,6 +1663,7 @@ function setText(id, value) {
 }
 function setState(s) {
   state = s;
+  stale = true;
   stage.dataset.state = s;
   keepAwake(s === 'play');
 }
@@ -1604,6 +1803,7 @@ function endRun() {
   const earned = garden.run;
   garden.top = max(garden.top, metres());
   settleRun();
+  updateBadge();
   Object.assign(player, { boost: null, glide: 0, stun: 0, safe: 0 });
   audio.stopHum();
   audio.gameOver();
@@ -1647,8 +1847,49 @@ function selectTab(tab, focus) {
   }
   if (focus) tab.focus();
 }
+/** Punkt am Knopf, sobald das Guthaben für eine Freischaltung reicht. */
+function updateBadge() {
+  const ready = Object.keys(SKINS).some(canUnlock);
+  for (const b of document.querySelectorAll('.open-greenhouse')) {
+    b.classList.toggle('ready', ready);
+    b.setAttribute('aria-label', ready ? 'Gewächshaus, Freischaltung möglich' : 'Gewächshaus');
+  }
+}
+const skinCards = Object.entries(SKINS).map(([id, skin]) => {
+  const li = $('skinItem').content.firstElementChild.cloneNode(true);
+  const button = li.querySelector('button');
+  li.querySelector('b').textContent = skin.name;
+  li.querySelector('.card-note').textContent = skin.note;
+  // aria-disabled statt disabled, damit der Tastaturfokus nach dem Ausrüsten erhalten bleibt
+  button.addEventListener('click', () => {
+    if (button.getAttribute('aria-disabled') === 'true') return;
+    chooseSkin(id);
+    renderGreenhouse();
+  });
+  $('skinList').append(li);
+  return { id, skin, li, button, view: li.querySelector('canvas') };
+});
+function renderSkins() {
+  for (const { id, skin, li, button } of skinCards) {
+    const owned = garden.skins.includes(id), on = garden.skin === id;
+    const missing = skin.price - garden.dew;
+    const label = on ? 'Ausgerüstet' : owned ? 'Ausrüsten' : missing > 0 ? `Noch ${missing.toLocaleString('de-DE')} Tropfen` : 'Freischalten';
+    li.classList.toggle('on', on);
+    li.querySelector('.price').hidden = owned;
+    li.querySelector('.price span').textContent = skin.price.toLocaleString('de-DE');
+    button.textContent = label;
+    button.className = on ? 'equipped' : owned ? 'equip' : 'unlock';
+    button.setAttribute('aria-disabled', on || (!owned && missing > 0));
+    button.setAttribute('aria-label', `${skin.name}: ${owned || missing > 0 ? label : `Freischalten für ${skin.price.toLocaleString('de-DE')} Tautropfen`}`);
+  }
+}
+function animateSkins() {
+  if (greenhouse.open && !$('panelSkins').hidden) skinCards.forEach(({ view, id }, i) => drawSkinPreview(view, id, i));
+}
 function renderGreenhouse() {
   setText('balance', garden.dew.toLocaleString('de-DE'));
+  updateBadge();
+  renderSkins();
   $('questList').replaceChildren(...garden.quests.map((q) => {
     const li = $('questItem').content.firstElementChild.cloneNode(true);
     const text = QUESTS[q.kind].text(q.goal);
@@ -1750,7 +1991,7 @@ addEventListener('storage', (e) => {                  // Spielstand aus einem an
   if (e.key !== 'naturejump.garden' || (state !== 'menu' && state !== 'over')) return;
   garden = loadGarden();
   if (garden.quests.length < QUEST_SLOTS) settleRun();
-  if (greenhouse.open) renderGreenhouse();
+  renderGreenhouse();
 });
 addEventListener('resize', resize);
 
@@ -1762,19 +2003,31 @@ function advance(dt) {
   updateParticles(dt);
 }
 
-let last = 0;
+let last = 0, previewT = 0, tick = 0, interval = 16, odd = false;
 function frame(now) {
+  requestAnimationFrame(frame);
+  interval += (min(now - tick, 50) - interval) * 0.05;
+  tick = now;
+  // Handys mit 120 Hz zeichnen nur jedes zweite Bild: 60 Bilder pro Sekunde halten sie kühler.
+  odd = !odd;
+  if (odd && interval < 9.5 && touchDevice.matches) return;
   const dt = min((now - last) / 1000, 0.05);          // nach Rucklern nicht durch Plattformen springen
   last = now;
-  if (dt > 0) {
-    if (state !== 'pause') advance(dt);
-    if (state === 'play') updateToasts(dt);
-    render();
-    updateHud();
-    ambientT -= dt;
-    if (ambientT <= 0) { ambientT = 0.2; ambientCtx.drawImage(canvas, 0, 0, ambient.width, ambient.height); }
+  if (dt <= 0) return;
+  // Pause und Gewächshaus zeigen ein Standbild
+  const still = state === 'pause' || greenhouse.open;
+  if (greenhouse.open) {
+    time += dt;
+    if ((previewT -= dt) <= 0) { previewT = 0.05; animateSkins(); }
   }
-  requestAnimationFrame(frame);
+  if (still && !stale) return;
+  stale = false;
+  if (!still) advance(dt);
+  if (state === 'play') updateToasts(dt);
+  render();
+  updateHud();
+  ambientT -= dt;
+  if (ambientT <= 0 && !ambient.hidden) { ambientT = 0.2; ambientCtx.drawImage(canvas, 0, 0, ambient.width, ambient.height); }
 }
 
 settleRun();
@@ -1782,7 +2035,8 @@ resetWorld();
 resize();
 cam = restCam();
 syncMute();
+updateBadge();
 showControl(tilt.chosen ? 'tilt' : 'touch');
 // Wo keine Erlaubnis nötig ist, liefert der Sensor schon ab dem Startbildschirm Werte.
 if (tilt.chosen) addEventListener('deviceorientation', onOrientation);
-requestAnimationFrame((t) => { last = t; frame(t); });
+requestAnimationFrame((t) => { last = tick = t; frame(t); });
